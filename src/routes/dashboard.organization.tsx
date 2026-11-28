@@ -3,7 +3,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ImagePlus, Plug, Plus, Copy, Check, Truck, RefreshCw } from "lucide-react";
-import { getMyOrganization, updateMyOrganization } from "@/lib/admin.functions";
+import {
+  fetchOrganizationLogo,
+  getMyOrganization,
+  updateMyOrganization,
+} from "@/lib/admin.functions";
 import {
   listApiPartners,
   createApiPartner,
@@ -57,6 +61,17 @@ function OrganizationPage() {
   const { isAdmin, isLoading: meLoading } = useCurrentUser();
   const getMyOrganizationFn = useServerFn(getMyOrganization);
   const updateMyOrganizationFn = useServerFn(updateMyOrganization);
+  const fetchLogoFn = useServerFn(fetchOrganizationLogo);
+  const [website, setWebsite] = useState("");
+  const pullLogo = useMutation({
+    mutationFn: () => fetchLogoFn({ data: { website } }),
+    onSuccess: () => {
+      toast.success("הלוגו נמשך מהאתר");
+      qc.invalidateQueries({ queryKey: ["my-organization"] });
+      qc.invalidateQueries({ queryKey: ["org-logo"] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "משיכת הלוגו נכשלה"),
+  });
 
   const { data: org, isLoading } = useQuery({
     queryKey: ["my-organization"],
@@ -190,6 +205,30 @@ function OrganizationPage() {
                 ) : null}
               </div>
             </div>
+            <form
+              className="mt-5 space-y-1.5 border-t pt-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (website.trim()) pullLogo.mutate();
+              }}
+            >
+              <Label>או משיכה אוטומטית מאתר החברה</Label>
+              <div className="flex gap-2">
+                <Input
+                  dir="ltr"
+                  placeholder="www.company.com"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={pullLogo.isPending || !website.trim()}
+                >
+                  {pullLogo.isPending ? "מושך…" : "משיכת לוגו"}
+                </Button>
+              </div>
+            </form>
           </div>
 
           <div className="rounded-lg border bg-card p-6">

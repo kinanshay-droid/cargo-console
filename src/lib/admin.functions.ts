@@ -661,6 +661,188 @@ export const updateMyOrganization = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// ---------------------------------------------------------------------------
+// Pull an organization logo from the company's website. The server fetches
+// the site's HTML, looks for the most logo-like image (an <img> mentioning
+// "logo", apple-touch-icon, icon links, /favicon.ico), then falls back to
+// public logo services. The chosen image is copied into our own bucket so
+// the dashboard never hot-links a third party.
+// ---------------------------------------------------------------------------
+
+const FETCH_TIMEOUT_MS = 8000;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_HTML_BYTES = 1024 * 1024;
+
+function parseWebsite(raw: string): URL {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("יש להזין כתובת אתר");
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    throw new Error("כתובת האתר אינה תקינה");
+  }
+  const host = url.hostname.toLowerCase();
+  const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":") || host.startsWith("[");
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    !host.includes(".") ||
+    isIp ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    throw new Error("כתובת האתר אינה תקינה");
+  }
+  return url;
+}
+
+async function fetchLimited(url: string, maxBytes: number) {
+  const res = await fetch(url, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    headers: { "user-agent": "Mozilla/5.0 (compatible; AFIK-LogoFetcher/1.0)" },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("empty body");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error("too large");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    bytes.set(c, off);
+    off += c.length;
+  }
+  return { bytes, contentType: (res.headers.get("content-type") ?? "").split(";")[0].trim() };
+}
+
+function logoCandidatesFromHtml(html: string, base: URL): string[] {
+  const resolve = (href: string) => {
+    try {
+      return new URL(href.replace(/&amp;/g, "&"), base).toString();
+    } catch {
+      return null;
+    }
+  };
+  const out: string[] = [];
+  const add = (href: string | null | undefined) => {
+    const u = href ? resolve(href) : null;
+    if (u && !u.startsWith("data:") && !out.includes(u)) out.push(u);
+  };
+  // <img> tags that look like the site logo.
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/logo/i.test(tag)) continue;
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+    add(src);
+    if (out.length >= 3) break;
+  }
+  // <link rel="...icon...">, larger touch icons first.
+  const links: { href: string; size: number; touch: boolean }[] = [];
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/rel\s*=\s*["'][^"']*icon[^"']*["']/i.test(tag)) continue;
+    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+    if (!href) continue;
+    const size = Number(/sizes\s*=\s*["'](\d+)x/i.exec(tag)?.[1] ?? 0);
+    links.push({ href, size, touch: /apple-touch/i.test(tag) });
+  }
+  links.sort((a, b) => Number(b.touch) - Number(a.touch) || b.size - a.size);
+  for (const l of links) add(l.href);
+  add(new URL("/favicon.ico", base).toString());
+  const og = /<meta\b[^>]*property\s*=\s*["']og:image["'][^>]*content\s*=\s*["']([^"']+)["']/i.exec(
+    html,
+  )?.[1];
+  add(og);
+  return out;
+}
+
+const IMAGE_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "image/gif": "gif",
+  "image/x-icon": "ico",
+  "image/vnd.microsoft.icon": "ico",
+};
+
+export const fetchOrganizationLogo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { website: string }) => {
+    if (!input?.website?.trim()) throw new Error("website is required");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const organizationId = await requireOrgAdmin(supabase, userId);
+    const site = parseWebsite(data.website);
+    const domain = site.hostname.replace(/^www\./, "");
+
+    let candidates: string[] = [];
+    try {
+      const page = await fetchLimited(site.toString(), MAX_HTML_BYTES);
+      candidates = logoCandidatesFromHtml(new TextDecoder().decode(page.bytes), site);
+    } catch {
+      /* site unreachable or blocks bots — fall through to the logo services */
+    }
+    candidates.push(
+      `https://logo.clearbit.com/${domain}?size=256`,
+      `https://www.google.com/s2/favicons?sz=128&domain=${domain}`,
+    );
+
+    let found: { bytes: Uint8Array; ext: string; type: string } | null = null;
+    for (const url of candidates) {
+      try {
+        const img = await fetchLimited(url, MAX_IMAGE_BYTES);
+        const ext = IMAGE_EXT[img.contentType];
+        if (!ext || img.bytes.length < 300) continue;
+        found = { bytes: img.bytes, ext, type: img.contentType };
+        break;
+      } catch {
+        /* try the next candidate */
+      }
+    }
+    if (!found) throw new Error("לא נמצא לוגו באתר הזה. אפשר להעלות קובץ ידנית.");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: current } = await supabaseAdmin
+      .from("organizations")
+      .select("logo_path")
+      .eq("id", organizationId)
+      .maybeSingle();
+
+    const path = `${organizationId}/logo-${crypto.randomUUID()}.${found.ext}`;
+    const { error: upErr } = await supabaseAdmin.storage
+      .from("org-logos")
+      .upload(path, found.bytes, { contentType: found.type, upsert: false });
+    if (upErr) throw new Error(upErr.message);
+
+    const { error: updErr } = await supabaseAdmin
+      .from("organizations")
+      .update({ logo_path: path })
+      .eq("id", organizationId);
+    if (updErr) {
+      await supabaseAdmin.storage.from("org-logos").remove([path]);
+      throw new Error(updErr.message);
+    }
+    if (current?.logo_path) {
+      await supabaseAdmin.storage.from("org-logos").remove([current.logo_path]);
+    }
+    return { logoPath: path };
+  });
+
 export type AuditLogRow = {
   id: string;
   action: string;
