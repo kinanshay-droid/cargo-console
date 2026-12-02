@@ -19,6 +19,11 @@ import {
   setCourierActive,
   regenerateCourierToken,
 } from "@/lib/couriers.functions";
+import {
+  getOrgStorageSettings,
+  saveOrgStorageSettings,
+  testOrgStorage,
+} from "@/lib/org-storage.functions";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -254,6 +259,7 @@ function OrganizationPage() {
             </dl>
           </div>
 
+          <StorageSection />
           <ApiPartnersSection />
           <CouriersSection />
         </div>
@@ -675,6 +681,168 @@ function CouriersSection() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+// Per-organization external file storage (any S3-compatible service). New
+// shipment documents and courier proof photos go to this bucket when enabled;
+// files uploaded earlier stay where they were saved.
+function StorageSection() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(getOrgStorageSettings);
+  const saveFn = useServerFn(saveOrgStorageSettings);
+  const testFn = useServerFn(testOrgStorage);
+  const { data, isLoading } = useQuery({ queryKey: ["org-storage"], queryFn: () => getFn() });
+  const [f, setF] = useState({
+    enabled: false,
+    endpoint: "",
+    region: "us-east-1",
+    bucket: "",
+    accessKeyId: "",
+    secretAccessKey: "",
+    pathPrefix: "",
+  });
+  useEffect(() => {
+    if (data) {
+      setF((cur) => ({
+        ...cur,
+        enabled: data.enabled,
+        endpoint: data.endpoint,
+        region: data.region,
+        bucket: data.bucket,
+        accessKeyId: data.accessKeyId,
+        pathPrefix: data.pathPrefix,
+      }));
+    }
+  }, [data]);
+
+  const save = useMutation({
+    mutationFn: () => saveFn({ data: { ...f, secretAccessKey: f.secretAccessKey || undefined } }),
+    onSuccess: () => {
+      toast.success("הגדרות האחסון נשמרו");
+      setF((cur) => ({ ...cur, secretAccessKey: "" }));
+      qc.invalidateQueries({ queryKey: ["org-storage"] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "השמירה נכשלה"),
+  });
+  const test = useMutation({
+    mutationFn: () => testFn(),
+    onSuccess: () => toast.success("החיבור לאחסון תקין — נכתב ונמחק קובץ בדיקה"),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "בדיקת החיבור נכשלה"),
+  });
+
+  const set = (k: keyof typeof f, v: string | boolean) => setF((cur) => ({ ...cur, [k]: v }));
+
+  return (
+    <div className="rounded-lg border bg-card p-6">
+      <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        אחסון קבצים בענן של הארגון
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        חיבור לאחסון בסגנון S3 (AWS S3, Cloudflare R2, Backblaze B2, MinIO ועוד). כשהאחסון פעיל,
+        מסמכי תיק ותמונות בלדר חדשים נשמרים בו במקום באחסון ברירת המחדל. קבצים שכבר הועלו נשארים
+        במקומם.
+      </p>
+      {isLoading || !data ? (
+        <div className="mt-4 text-sm text-muted-foreground">טוען…</div>
+      ) : (
+        <form
+          className="mt-4 space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          {!data.encryptionKeyConfigured && (
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs">
+              לא הוגדר מפתח הצפנה בשרת (STORAGE_SECRET_KEY), ולכן אי אפשר לשמור פרטי גישה. יש להגדיר
+              אותו ב-Cloudflare: Settings ← Variables and secrets.
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>Bucket</Label>
+              <Input
+                dir="ltr"
+                required
+                value={f.bucket}
+                onChange={(e) => set("bucket", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Region</Label>
+              <Input
+                dir="ltr"
+                required
+                value={f.region}
+                onChange={(e) => set("region", e.target.value)}
+                placeholder="us-east-1 (ב-R2: auto)"
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Endpoint (לא חובה ב-AWS)</Label>
+              <Input
+                dir="ltr"
+                value={f.endpoint}
+                onChange={(e) => set("endpoint", e.target.value)}
+                placeholder="https://<account>.r2.cloudflarestorage.com"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Access Key ID</Label>
+              <Input
+                dir="ltr"
+                required
+                value={f.accessKeyId}
+                onChange={(e) => set("accessKeyId", e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Secret Access Key</Label>
+              <Input
+                dir="ltr"
+                type="password"
+                value={f.secretAccessKey}
+                onChange={(e) => set("secretAccessKey", e.target.value)}
+                placeholder={data.configured ? "•••••••• (השאירו ריק כדי לא לשנות)" : ""}
+                autoComplete="new-password"
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>תיקיית בסיס ב-Bucket (לא חובה)</Label>
+              <Input
+                dir="ltr"
+                value={f.pathPrefix}
+                onChange={(e) => set("pathPrefix", e.target.value)}
+                placeholder="afik"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={f.enabled} onCheckedChange={(v) => set("enabled", v)} />
+            שימוש באחסון הזה לקבצים חדשים
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={save.isPending || !data.encryptionKeyConfigured}>
+              {save.isPending ? "שומר…" : "שמירה"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={test.isPending || !data.configured}
+              onClick={() => test.mutate()}
+            >
+              {test.isPending ? "בודק…" : "בדיקת חיבור"}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            ההרשאה הנדרשת למפתח: כתיבה, קריאה ומחיקה ב-Bucket. הקבצים נפתחים בקישור זמני שנוצר בשרת,
+            ולכן לא נדרשת הגדרת CORS.
+          </p>
+        </form>
+      )}
     </div>
   );
 }

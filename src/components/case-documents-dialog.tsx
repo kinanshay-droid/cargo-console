@@ -12,10 +12,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import {
+  deleteCaseDocument,
+  getCaseDocumentUrl,
+  uploadCaseDocument,
+} from "@/lib/org-storage.functions";
 
-const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024;
 
 type CaseDocument = {
   id: string;
@@ -36,7 +41,9 @@ function fmtSize(n: number | null) {
 /** Button + dialog for a shipment's documents: description + file upload, list, open, delete. */
 export function CaseDocumentsLauncher({ caseId }: { caseId: string }) {
   const qc = useQueryClient();
-  const { user } = useCurrentUser();
+  const uploadFn = useServerFn(uploadCaseDocument);
+  const urlFn = useServerFn(getCaseDocumentUrl);
+  const deleteFn = useServerFn(deleteCaseDocument);
   const [open, setOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -58,27 +65,22 @@ export function CaseDocumentsLauncher({ caseId }: { caseId: string }) {
   const upload = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error("יש לבחור קובץ");
-      if (!user?.organizationId) throw new Error("המשתמש לא משויך לארגון");
-      if (file.size > MAX_BYTES) throw new Error("הקובץ גדול מדי (עד 25MB)");
-      const ext = file.name.includes(".") ? file.name.split(".").pop() : "bin";
-      const path = `${user.organizationId}/${caseId}/${crypto.randomUUID()}.${ext}`;
-      const { error: upErr } = await supabase.storage
-        .from("case-documents")
-        .upload(path, file, { upsert: false, contentType: file.type || undefined });
-      if (upErr) throw new Error(upErr.message);
-      const { error } = await supabase.from("case_documents").insert({
-        organization_id: user.organizationId,
-        case_id: caseId,
-        description: description.trim(),
-        file_path: path,
-        file_name: file.name,
-        file_size: file.size,
-        created_by: user.id,
+      if (file.size > MAX_BYTES) throw new Error("הקובץ גדול מדי (עד 20MB)");
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+        reader.onerror = () => reject(new Error("קריאת הקובץ נכשלה"));
+        reader.readAsDataURL(file);
       });
-      if (error) {
-        await supabase.storage.from("case-documents").remove([path]);
-        throw new Error(error.message);
-      }
+      await uploadFn({
+        data: {
+          caseId,
+          description: description.trim(),
+          fileName: file.name,
+          contentType: file.type,
+          dataBase64,
+        },
+      });
     },
     onSuccess: () => {
       toast.success("המסמך הועלה");
@@ -92,9 +94,7 @@ export function CaseDocumentsLauncher({ caseId }: { caseId: string }) {
 
   const remove = useMutation({
     mutationFn: async (doc: CaseDocument) => {
-      const { error } = await supabase.from("case_documents").delete().eq("id", doc.id);
-      if (error) throw new Error(error.message);
-      await supabase.storage.from("case-documents").remove([doc.file_path]);
+      await deleteFn({ data: { id: doc.id } });
     },
     onSuccess: () => {
       toast.success("המסמך נמחק");
@@ -104,14 +104,12 @@ export function CaseDocumentsLauncher({ caseId }: { caseId: string }) {
   });
 
   async function openDoc(doc: CaseDocument) {
-    const { data, error } = await supabase.storage
-      .from("case-documents")
-      .createSignedUrl(doc.file_path, 600);
-    if (error || !data) {
-      toast.error("לא ניתן לפתוח את הקובץ");
-      return;
+    try {
+      const { url } = await urlFn({ data: { id: doc.id } });
+      window.open(url, "_blank");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "לא ניתן לפתוח את הקובץ");
     }
-    window.open(data.signedUrl, "_blank");
   }
 
   return (

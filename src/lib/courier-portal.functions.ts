@@ -587,12 +587,24 @@ export const uploadCourierProof = createServerFn({ method: "POST" })
     // in quick succession (or uploaded together, see uploadFn's sequential
     // loop client-side) never collide on the same storage path.
     const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const path = `${courier.organization_id}/${data.caseId}/${data.kind}-${unique}.${ext}`;
+    const baseName = `${courier.organization_id}/${data.caseId}/${data.kind}-${unique}.${ext}`;
 
-    const { error: uploadErr } = await supabaseAdmin.storage
-      .from(PROOF_BUCKET)
-      .upload(path, bytes, { contentType: mime, upsert: false });
-    if (uploadErr) throw new Error(uploadErr.message);
+    // The organization may keep its files in its own S3-compatible storage;
+    // such paths are stored with an "s3:" marker so they can be read back
+    // from the right place later.
+    const { getOrgS3, s3 } = await import("@/lib/org-storage.server");
+    const external = await getOrgS3(courier.organization_id);
+    let path = baseName;
+    if (external) {
+      const key = `${external.prefix}${baseName}`;
+      await s3.put(external.cfg, key, bytes, mime);
+      path = `s3:${key}`;
+    } else {
+      const { error: uploadErr } = await supabaseAdmin.storage
+        .from(PROOF_BUCKET)
+        .upload(baseName, bytes, { contentType: mime, upsert: false });
+      if (uploadErr) throw new Error(uploadErr.message);
+    }
 
     const p = isRecord(row.payload) ? row.payload : {};
     const state = getCourierTaskState(row.payload);
@@ -631,7 +643,18 @@ export const getCourierProofUrl = createServerFn({ method: "GET" })
       .eq("id", userId)
       .maybeSingle();
     if (profileErr) throw new Error(profileErr.message);
-    if (!profile?.organization_id || !data.path.startsWith(`${profile.organization_id}/`)) {
+    if (!profile?.organization_id) throw new Error("אין הרשאה לצפות בקובץ זה");
+
+    if (data.path.startsWith("s3:")) {
+      const key = data.path.slice(3);
+      const { getOrgS3, s3 } = await import("@/lib/org-storage.server");
+      const external = await getOrgS3(profile.organization_id);
+      if (!external || !key.startsWith(`${external.prefix}${profile.organization_id}/`)) {
+        throw new Error("אין הרשאה לצפות בקובץ זה");
+      }
+      return { url: await s3.presignGet(external.cfg, key, 60 * 10) };
+    }
+    if (!data.path.startsWith(`${profile.organization_id}/`)) {
       throw new Error("אין הרשאה לצפות בקובץ זה");
     }
 
