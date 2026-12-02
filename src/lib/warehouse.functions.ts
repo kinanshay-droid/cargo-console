@@ -9,15 +9,24 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 // the running total in sync. Any org member can view/adjust stock (this is
 // day-to-day operational data, not admin-gated like admin.functions.ts).
 
-// "boxes" = the CoolGuard/BioTherm packaging models themselves (matched by
+// "boxes" = new CoolGuard/BioTherm packaging models (UI: מארזים חדשים);
+// "boxes_refurbished" = refurbished units of those (מארזים מחודשים); both are
+// the packaging models themselves (matched by
 // name to a case's box type — see packaging-checklist-dialog.tsx);
 // "loggers" = temperature recorder devices (Tive/Sensitech/ELPRO/etc., same
 // catalog as TEMP_LOGGERS in new-quote-dialog.tsx); "packaging" covers other
 // consumables (tape, absorbent, void fill...); "equipment" is anything else
 // reusable.
-export type WarehouseCategory = "packaging" | "equipment" | "boxes" | "loggers";
+export type WarehouseCategory =
+  "packaging" | "equipment" | "boxes" | "boxes_refurbished" | "loggers";
 
-const WAREHOUSE_CATEGORIES: WarehouseCategory[] = ["packaging", "equipment", "boxes", "loggers"];
+const WAREHOUSE_CATEGORIES: WarehouseCategory[] = [
+  "packaging",
+  "equipment",
+  "boxes",
+  "boxes_refurbished",
+  "loggers",
+];
 
 function normalizeCategory(value: string): WarehouseCategory {
   return (WAREHOUSE_CATEGORIES as string[]).includes(value)

@@ -19,6 +19,7 @@ import {
   FileDown,
   Check,
   Upload,
+  Recycle,
   FileText,
   X,
 } from "lucide-react";
@@ -81,7 +82,8 @@ export const Route = createFileRoute("/dashboard/warehouse")({
 });
 
 const CATEGORY_LABEL: Record<WarehouseCategory, string> = {
-  boxes: "מארזים",
+  boxes: "מארזים חדשים",
+  boxes_refurbished: "מארזים מחודשים",
   loggers: "רשמי טמפרטורה",
   packaging: "פריט אריזה",
   equipment: "ציוד",
@@ -89,6 +91,7 @@ const CATEGORY_LABEL: Record<WarehouseCategory, string> = {
 
 const CATEGORY_FILTERS: { value: WarehouseCategory; icon: typeof Boxes; tone: Tone }[] = [
   { value: "boxes", icon: Package, tone: "accent" },
+  { value: "boxes_refurbished", icon: Recycle, tone: "primary" },
   { value: "loggers", icon: Thermometer, tone: "warning" },
   { value: "packaging", icon: Boxes, tone: "success" },
   { value: "equipment", icon: Wrench, tone: "muted" },
@@ -1138,7 +1141,7 @@ function ItemFormDialog({
   });
   const [uploadingSheet, setUploadingSheet] = useState(false);
   const { user: currentUser } = useCurrentUser();
-  const isBox = form.category === "boxes";
+  const isBox = form.category === "boxes" || form.category === "boxes_refurbished";
   const boxExtras = isBox
     ? {
         externalDims: formToDims(form.ext),
@@ -1259,7 +1262,8 @@ function ItemFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="boxes">מארזים</SelectItem>
+                <SelectItem value="boxes">מארזים חדשים</SelectItem>
+                <SelectItem value="boxes_refurbished">מארזים מחודשים</SelectItem>
                 <SelectItem value="loggers">רשמי טמפרטורה</SelectItem>
                 <SelectItem value="packaging">פריט אריזה</SelectItem>
                 <SelectItem value="equipment">ציוד</SelectItem>
