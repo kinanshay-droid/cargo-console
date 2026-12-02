@@ -14,6 +14,8 @@ import {
   type PackSelection,
   type TempSeriesKey,
 } from "@/components/new-quote-dialog";
+import { useEffect } from "react";
+import { useOrgBranding } from "@/hooks/use-org-branding";
 import { TONE_BADGE, TONE_BADGE_ON_PRIMARY, type Tone } from "@/lib/theme";
 import {
   MayanQuoteDocument,
@@ -367,6 +369,19 @@ export function QuoteDocument({
   visibility?: QuoteVisibility;
 }) {
   const isMayan = useIsMayanTemplate();
+  const branding = useOrgBranding();
+  const quoteCodeForTitle = isRecord(quote) ? str(quote.quote_code) : "";
+  // The browser's print header/PDF file name uses the document title, so it
+  // carries the issuing organization instead of the platform name.
+  useEffect(() => {
+    const previous = document.title;
+    document.title = [`הצעת מחיר${quoteCodeForTitle ? ` ${quoteCodeForTitle}` : ""}`, branding.name]
+      .filter(Boolean)
+      .join(" — ");
+    return () => {
+      document.title = previous;
+    };
+  }, [quoteCodeForTitle, branding.name]);
   const v = visibility ?? FULL_VISIBILITY;
   const q = isRecord(quote) ? quote : {};
   const payload = isRecord(q.payload) ? q.payload : {};
@@ -567,11 +582,17 @@ export function QuoteDocument({
     >
       {/* Header banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-primary px-6 py-4 text-primary-foreground">
-        <img
-          src="/afik-logo-white.png"
-          alt="AFIK Logistics Platform"
-          className="h-11 w-auto rounded-lg"
-        />
+        {branding.logoUrl ? (
+          <div className="flex h-12 items-center rounded-lg bg-white px-3">
+            <img
+              src={branding.logoUrl}
+              alt={branding.name}
+              className="max-h-9 w-auto object-contain"
+            />
+          </div>
+        ) : (
+          <span className="text-xl font-extrabold tracking-tight">{branding.name}</span>
+        )}
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <span className="rounded-full bg-white/15 px-3 py-1 font-mono text-xs font-semibold">
             {str(q.quote_code) || "—"} ·{" "}
@@ -902,7 +923,7 @@ export function QuoteDocument({
                 תמחור נפרד.
               </li>
               <li>
-                AFIK Logistics Platform פועלת כמתאם שירותים מול ספקים חיצוניים ואינה אחראית
+                {branding.name || "החברה"} פועלת כמתאם שירותים מול ספקים חיצוניים ואינה אחראית
                 לעיכובים, אובדן או נזק במטען בעת החזקתו בידי צד ג׳.
               </li>
               <li>אלא אם צוין אחרת, הצעה זו בתוקף למשך {validityDays} יום ממועד ההנפקה.</li>

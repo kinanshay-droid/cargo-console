@@ -40,16 +40,25 @@ export type CourierTaskReportData = {
   specialInstructions: string;
   notes: string;
   generatedAt: string;
+  // Issuing organization (shown instead of the platform brand).
+  orgName?: string;
 };
 
 function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function contactLines(contacts: CourierTaskReportContact[]): string {
   if (contacts.length === 0) return '<div class="muted">— אין איש קשר —</div>';
   return contacts
-    .map((c) => `<div class="contact-line"><strong>${esc(c.name) || "—"}</strong>${c.phone ? ` · ${esc(c.phone)}` : ""}</div>`)
+    .map(
+      (c) =>
+        `<div class="contact-line"><strong>${esc(c.name) || "—"}</strong>${c.phone ? ` · ${esc(c.phone)}` : ""}</div>`,
+    )
     .join("");
 }
 
@@ -137,7 +146,7 @@ export function buildCourierTaskReportHtml(data: CourierTaskReportData): string 
 <body>
   <div class="sheet">
     <div class="header">
-      <div class="brand">AFIK LOGISTICS</div>
+      <div class="brand">${esc(data.orgName || "")}</div>
       <div class="doc-title">
         <div class="title">דוח משימה לבלדר</div>
         <div class="sub">הופק: ${esc(data.generatedAt)}</div>
@@ -222,7 +231,7 @@ export function buildCourierTaskReportHtml(data: CourierTaskReportData): string 
       </div>
     </div>
 
-    <div class="footer-note">מסמך זה הופק אוטומטית ממערכת AFIK Logistics Platform</div>
+    <div class="footer-note">מסמך זה הופק אוטומטית${data.orgName ? ` · ${esc(data.orgName)}` : ""}</div>
   </div>
 </body>
 </html>`;

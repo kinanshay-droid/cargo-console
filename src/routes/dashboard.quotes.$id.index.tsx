@@ -3,7 +3,17 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { ArrowRight, Check, Clock, Eye, FileDown, Pencil, PauseCircle, Send, XCircle } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  Eye,
+  FileDown,
+  Pencil,
+  PauseCircle,
+  Send,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   QuoteDocument,
@@ -16,7 +26,12 @@ import {
 } from "@/components/quote-document";
 import { TONE_GRADIENT } from "@/lib/theme";
 import { getQuote, updateQuoteOpsStatus, type QuoteOpsStatus } from "@/lib/quotes.functions";
-import { createCaseFromQuote, listServiceReps, assignCaseRep, type CaseRep } from "@/lib/operations.functions";
+import {
+  createCaseFromQuote,
+  listServiceReps,
+  assignCaseRep,
+  type CaseRep,
+} from "@/lib/operations.functions";
 import {
   Select,
   SelectContent,
@@ -52,9 +67,9 @@ const QUOTE_STATUS_PICKER_ICON: Record<string, typeof Send> = {
 export const Route = createFileRoute("/dashboard/quotes/$id/")({
   head: () => ({
     meta: [
-      { title: "הצעת מחיר — AFIK Logistics Platform" },
+      { title: "הצעת מחיר" },
       { name: "description", content: "צפייה בפרטי הצעת מחיר." },
-      { property: "og:title", content: "הצעת מחיר — AFIK Logistics Platform" },
+      { property: "og:title", content: "הצעת מחיר" },
       { property: "og:description", content: "צפייה בפרטי הצעת מחיר." },
     ],
   }),
@@ -84,7 +99,11 @@ function QuoteDetail() {
     queryKey: ["service-reps"],
     queryFn: () => listServiceRepsFn(),
   });
-  const { data: quote, isLoading, error } = useQuery({
+  const {
+    data: quote,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ["quote", id],
     queryFn: () => getQuoteFn({ data: { id } }),
   });
@@ -200,7 +219,10 @@ function QuoteDetail() {
                   <div className="text-base font-semibold">{quote.customer_name ?? "—"}</div>
                 </div>
                 <Field label="Ref לקוח" value={quote.customer_ref} />
-                <Field label="מס' הצעה" value={<span className="font-mono">{quote.quote_code}</span>} />
+                <Field
+                  label="מס' הצעה"
+                  value={<span className="font-mono">{quote.quote_code}</span>}
+                />
                 <Field label="מטבע" value={quote.currency} />
                 <Field label="נוצרה" value={new Date(quote.created_at).toLocaleString("he-IL")} />
               </div>
@@ -216,7 +238,8 @@ function QuoteDetail() {
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      ההצעה הועברה ונשמרה בארכיון. כל הנתונים הועתקו לתיק {caseNumber || ""} במודול המשלוחים.
+                      ההצעה הועברה ונשמרה בארכיון. כל הנתונים הועתקו לתיק {caseNumber || ""} במודול
+                      המשלוחים.
                     </p>
                     <Button
                       type="button"
@@ -237,7 +260,9 @@ function QuoteDetail() {
                       {QUOTE_STATUS_PICKER_OPTIONS.map((opt) => {
                         const active = currentOpsStatus === opt.value;
                         const isTransferred = opt.value === "transferred";
-                        const pending = isTransferred ? transferMutation.isPending : statusMutation.isPending;
+                        const pending = isTransferred
+                          ? transferMutation.isPending
+                          : statusMutation.isPending;
                         const Icon = QUOTE_STATUS_PICKER_ICON[opt.value] ?? Clock;
                         const tone = QUOTE_STATUS_TONE[opt.value] ?? "muted";
                         return (
@@ -251,10 +276,14 @@ function QuoteDetail() {
                                 : statusMutation.mutate(opt.value as QuoteOpsStatus)
                             }
                             className={`relative overflow-hidden rounded-xl border p-3 text-right transition disabled:opacity-50 ${
-                              active ? "border-primary ring-2 ring-primary/20 shadow-sm" : "hover:border-primary/40 hover:bg-muted/30"
+                              active
+                                ? "border-primary ring-2 ring-primary/20 shadow-sm"
+                                : "hover:border-primary/40 hover:bg-muted/30"
                             }`}
                           >
-                            <div className={`mb-2 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br text-white ${TONE_GRADIENT[tone]}`}>
+                            <div
+                              className={`mb-2 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br text-white ${TONE_GRADIENT[tone]}`}
+                            >
                               <Icon className="h-4 w-4" />
                             </div>
                             <div className="text-sm font-semibold">{opt.label}</div>
@@ -268,7 +297,10 @@ function QuoteDetail() {
                       })}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      סטטוס נוכחי: {currentOpsStatus ? (QUOTE_STATUS_LABELS[currentOpsStatus] ?? currentOpsStatus) : "טרם הועבר"}
+                      סטטוס נוכחי:{" "}
+                      {currentOpsStatus
+                        ? (QUOTE_STATUS_LABELS[currentOpsStatus] ?? currentOpsStatus)
+                        : "טרם הועבר"}
                     </div>
                     <div className="space-y-1.5 border-t pt-3">
                       <div className="text-xs text-muted-foreground">שיוך לנציג שירות מטפל</div>
@@ -276,7 +308,12 @@ function QuoteDetail() {
                         value=""
                         onValueChange={(repId) => {
                           const rep = serviceReps.find((r) => r.id === repId);
-                          if (rep) assignRepMutation.mutate({ id: rep.id, name: rep.name, role: rep.role });
+                          if (rep)
+                            assignRepMutation.mutate({
+                              id: rep.id,
+                              name: rep.name,
+                              role: rep.role,
+                            });
                         }}
                         disabled={assignRepMutation.isPending}
                       >
@@ -309,7 +346,10 @@ function QuoteDetail() {
                     {quote.total != null ? `${quote.total} ${quote.currency ?? ""}` : "—"}
                   </div>
                 </div>
-                <Field label="אחוז רווח" value={quote.margin_pct != null ? `${quote.margin_pct}%` : null} />
+                <Field
+                  label="אחוז רווח"
+                  value={quote.margin_pct != null ? `${quote.margin_pct}%` : null}
+                />
               </div>
             </div>
           </aside>
@@ -341,7 +381,10 @@ function QuoteDetail() {
 
             {quote.payload && Object.keys(quote.payload as object).length > 0 && (
               <div className="print:hidden">
-                <PayloadSections payload={quote.payload as Record<string, unknown>} kind={quote.shipment_kind} />
+                <PayloadSections
+                  payload={quote.payload as Record<string, unknown>}
+                  kind={quote.shipment_kind}
+                />
               </div>
             )}
           </div>
@@ -377,7 +420,7 @@ const SERVICE_LABEL: Record<string, string> = {
 function renderServices(v: unknown): React.ReactNode {
   if (!v || typeof v !== "object" || Array.isArray(v)) return fmt(v);
   const entries = Object.entries(v as Record<string, unknown>).filter(
-    ([, val]) => val === true || val === "true"
+    ([, val]) => val === true || val === "true",
   );
   if (entries.length === 0) return "—";
   return (
@@ -432,7 +475,7 @@ const ATTR_LABEL: Record<string, string> = {
 function renderAttrs(v: unknown): React.ReactNode {
   if (!v || typeof v !== "object" || Array.isArray(v)) return fmt(v);
   const entries = Object.entries(v as Record<string, unknown>).filter(
-    ([, val]) => val === true || val === "true"
+    ([, val]) => val === true || val === "true",
   );
   if (entries.length === 0) return "—";
   return (
@@ -455,7 +498,7 @@ function fmt(v: unknown): string {
   if (Array.isArray(v)) return v.length ? v.join(", ") : "—";
   if (typeof v === "object") {
     const entries = Object.entries(v as Record<string, unknown>).filter(
-      ([, val]) => val != null && val !== ""
+      ([, val]) => val != null && val !== "",
     );
     if (entries.length === 0) return "—";
     return entries
@@ -475,7 +518,9 @@ function PayloadCard({ title, children }: { title: string; children: React.React
 }
 
 function KVGrid({ items }: { items: Array<[string, unknown]> }) {
-  const visible = items.filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && v.length === 0));
+  const visible = items.filter(
+    ([, v]) => v != null && v !== "" && !(Array.isArray(v) && v.length === 0),
+  );
   if (visible.length === 0) {
     return <div className="text-sm text-muted-foreground">אין נתונים</div>;
   }
@@ -515,7 +560,13 @@ function firstValue(...values: unknown[]): unknown {
   return null;
 }
 
-function PayloadSections({ payload, kind }: { payload: Record<string, unknown>; kind?: string | null }) {
+function PayloadSections({
+  payload,
+  kind,
+}: {
+  payload: Record<string, unknown>;
+  kind?: string | null;
+}) {
   const {
     cargoType,
     attrs,
@@ -548,70 +599,74 @@ function PayloadSections({ payload, kind }: { payload: Record<string, unknown>; 
   return (
     <div className="space-y-6">
       {!isDomestic && (
-      <PayloadCard title="אופי מטען">
-        <KVGrid
-          items={[
-            ["סוג מטען", cargoType ? CARGO_TYPE_LABEL[String(cargoType)] ?? cargoType : null],
-            ["טמפרטורה", tempSeries],
-            ["דגם אריזה", selectedPackModel],
-            ["משטח", pallet],
-            ["משקל יחידה", unitWeight],
-            ["כמות יחידות", unitQty],
-            ["דרישות מיוחדות", specialReq],
-            ["הערות נוספות", extraNotes],
-          ]}
-        />
-        <div className="mt-4 space-y-1">
-          <div className="text-xs text-muted-foreground">מאפיינים</div>
-          {renderAttrs(attrs)}
-        </div>
-      </PayloadCard>
+        <PayloadCard title="אופי מטען">
+          <KVGrid
+            items={[
+              ["סוג מטען", cargoType ? (CARGO_TYPE_LABEL[String(cargoType)] ?? cargoType) : null],
+              ["טמפרטורה", tempSeries],
+              ["דגם אריזה", selectedPackModel],
+              ["משטח", pallet],
+              ["משקל יחידה", unitWeight],
+              ["כמות יחידות", unitQty],
+              ["דרישות מיוחדות", specialReq],
+              ["הערות נוספות", extraNotes],
+            ]}
+          />
+          <div className="mt-4 space-y-1">
+            <div className="text-xs text-muted-foreground">מאפיינים</div>
+            {renderAttrs(attrs)}
+          </div>
+        </PayloadCard>
       )}
 
       {!isDomestic && (
-      <PayloadCard title="לוגיסטיקה">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="space-y-1 md:col-span-2">
-            <div className="text-xs text-muted-foreground">שירותים</div>
-            <div className="text-sm font-medium">{renderServices(services)}</div>
-          </div>
-          <div className="space-y-1">
-            <div className="text-xs text-muted-foreground">מסלול מאושר</div>
-            <div className="text-sm font-medium">{fmt(routeApproved)}</div>
-          </div>
-          {logisticsNotes ? (
-            <div className="space-y-1 md:col-span-3">
-              <div className="text-xs text-muted-foreground">הערות לוגיסטיות</div>
-              <div className="text-sm">{fmt(logisticsNotes)}</div>
+        <PayloadCard title="לוגיסטיקה">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="space-y-1 md:col-span-2">
+              <div className="text-xs text-muted-foreground">שירותים</div>
+              <div className="text-sm font-medium">{renderServices(services)}</div>
             </div>
-          ) : null}
-        </div>
-        {compareRows.length > 0 && (
-          <div className="mt-5">
-            <div className="mb-2 text-xs font-semibold text-muted-foreground">השוואת ספקים</div>
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-                  <tr>
-                    {Object.keys(compareRows[0]).map((k) => (
-                      <th key={k} className="px-3 py-2 text-right font-medium">{k}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {compareRows.map((row, i) => (
-                    <tr key={i} className="border-t">
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">מסלול מאושר</div>
+              <div className="text-sm font-medium">{fmt(routeApproved)}</div>
+            </div>
+            {logisticsNotes ? (
+              <div className="space-y-1 md:col-span-3">
+                <div className="text-xs text-muted-foreground">הערות לוגיסטיות</div>
+                <div className="text-sm">{fmt(logisticsNotes)}</div>
+              </div>
+            ) : null}
+          </div>
+          {compareRows.length > 0 && (
+            <div className="mt-5">
+              <div className="mb-2 text-xs font-semibold text-muted-foreground">השוואת ספקים</div>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
+                    <tr>
                       {Object.keys(compareRows[0]).map((k) => (
-                        <td key={k} className="px-3 py-2">{fmt(row[k])}</td>
+                        <th key={k} className="px-3 py-2 text-right font-medium">
+                          {k}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {compareRows.map((row, i) => (
+                      <tr key={i} className="border-t">
+                        {Object.keys(compareRows[0]).map((k) => (
+                          <td key={k} className="px-3 py-2">
+                            {fmt(row[k])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )}
-      </PayloadCard>
+          )}
+        </PayloadCard>
       )}
 
       {dropTypeId && (
@@ -647,7 +702,9 @@ function PayloadSections({ payload, kind }: { payload: Record<string, unknown>; 
                         if (typeof v !== "string" || !v) return null;
                         return (
                           <div key={f} className="space-y-0.5">
-                            <div className="text-xs text-muted-foreground">{STOP_FIELD_LABEL[f]}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {STOP_FIELD_LABEL[f]}
+                            </div>
                             <div className="text-sm">{v}</div>
                           </div>
                         );
@@ -660,7 +717,6 @@ function PayloadSections({ payload, kind }: { payload: Record<string, unknown>; 
           )}
         </PayloadCard>
       )}
-
 
       <PayloadCard title="תמחור">
         {pricing.length > 0 ? (

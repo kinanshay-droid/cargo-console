@@ -23,7 +23,7 @@ import {
 export const Route = createFileRoute("/dashboard/quotes/$id/customer-view")({
   head: () => ({
     meta: [
-      { title: "הצעה ללקוח — AFIK Logistics Platform" },
+      { title: "הצעה ללקוח" },
       { name: "description", content: "בחירת הסעיפים שיוצגו ללקוח והפקת PDF." },
     ],
   }),

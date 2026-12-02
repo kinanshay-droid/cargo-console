@@ -1,3 +1,4 @@
+import { useOrgBranding } from "@/hooks/use-org-branding";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -415,6 +416,7 @@ function parsePackages(raw: unknown): PackageRow[] {
 
 function CaseDetail() {
   const orgBoxes = useOrgBoxCatalog();
+  const branding = useOrgBranding();
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -1265,8 +1267,9 @@ function CaseDetail() {
       specialInstructions: form.specialReq.trim(),
       notes: form.extraNotes.trim(),
       generatedAt: new Date().toLocaleString("he-IL"),
+      orgName: branding.name,
     };
-  }, [form, caseRow, checklistBoxes, packageTotals]);
+  }, [form, caseRow, checklistBoxes, packageTotals, branding.name]);
 
   async function handleSave() {
     if (!form) return;
