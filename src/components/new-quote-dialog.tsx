@@ -606,6 +606,7 @@ export type OrgBoxModel = {
 };
 
 let orgBoxCatalog: OrgBoxModel[] = [];
+let orgLoggers: TempLogger[] = [];
 
 const mmDims = (d: { length: number | null; width: number | null; height: number | null }) =>
   d.length && d.width && d.height
@@ -632,6 +633,42 @@ export function setOrgBoxCatalog(models: OrgBoxModel[]) {
   orgBoxCatalog = models;
 }
 
+export function loggerName(l: TempLogger): string {
+  return `${l.company} ${l.model}`.trim();
+}
+
+/**
+ * Loggers the organization stocks in its warehouse (category "loggers"). A
+ * warehouse item named like a known catalog device ("Tive Solo Pro") picks up
+ * that device's specs; anything else shows by name only.
+ */
+export function warehouseLoggers(items: WarehouseItem[]): TempLogger[] {
+  return items
+    .filter((i) => i.active && i.category === "loggers")
+    .map((i) => {
+      const known = TEMP_LOGGERS.find(
+        (l) => loggerName(l).toLowerCase() === i.name.trim().toLowerCase(),
+      );
+      return (
+        known ?? {
+          id: `wh-${i.id}`,
+          company: i.name,
+          model: "",
+          type: "",
+          tempRange: "",
+          gps: "",
+          pharma: "",
+        }
+      );
+    });
+}
+
+/** Resolves a saved logger id: the org's own loggers first, then the static catalog (older quotes). */
+export function getLoggerById(id: string | null | undefined): TempLogger | null {
+  if (!id) return null;
+  return orgLoggers.find((l) => l.id === id) ?? TEMP_LOGGERS.find((l) => l.id === id) ?? null;
+}
+
 /** Boxes from the organization's warehouse that suit a temperature series. */
 export function boxModelsForSeries(series: string): OrgBoxModel[] {
   return orgBoxCatalog.filter((m) => m.tempSeries.includes(series));
@@ -654,6 +691,7 @@ export function useOrgBoxCatalog(): OrgBoxModel[] {
       .filter((i) => i.active && (i.category === "boxes" || i.category === "boxes_refurbished"))
       .map(warehouseItemToBoxModel);
     setOrgBoxCatalog(models);
+    orgLoggers = warehouseLoggers(data ?? []);
     return models;
   }, [data]);
 }
@@ -1256,13 +1294,13 @@ export function NewQuoteDialog({
     const loggerEntries: { key: string; label: string }[] = [];
     for (const sel of packSelections) {
       if (!sel.loggerId) continue;
-      const l = TEMP_LOGGERS.find((t) => t.id === sel.loggerId);
-      if (l) loggerEntries.push({ key: `sel-${sel.key}`, label: `${l.company} ${l.model}` });
+      const l = getLoggerById(sel.loggerId);
+      if (l) loggerEntries.push({ key: `sel-${sel.key}`, label: loggerName(l) });
     }
     for (const pkg of packages) {
       if (!pkg.loggerId) continue;
-      const l = TEMP_LOGGERS.find((t) => t.id === pkg.loggerId);
-      if (l) loggerEntries.push({ key: `pkg-${pkg.id}`, label: `${l.company} ${l.model}` });
+      const l = getLoggerById(pkg.loggerId);
+      if (l) loggerEntries.push({ key: `pkg-${pkg.id}`, label: loggerName(l) });
     }
 
     if (packagingEntries.length === 0 && loggerEntries.length === 0) return;
@@ -3377,7 +3415,7 @@ export function PackQtyStepper({
   );
 }
 
-// Opens a wide selection window over the TEMP_LOGGERS catalog (company,
+// Opens a wide selection window over the organization's warehouse loggers (company,
 // model/series, type, typical temp range, GPS/real-time capability, pharma
 // suitability) so a real device can be attached to a selected packaging row.
 export function LoggerPicker({
@@ -3388,7 +3426,10 @@ export function LoggerPicker({
   onChange: (id: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selected = TEMP_LOGGERS.find((l) => l.id === value) ?? null;
+  // Subscribes to the org's warehouse items so the list below is its own stock.
+  useOrgBoxCatalog();
+  const loggers = orgLoggers;
+  const selected = getLoggerById(value);
 
   function select(id: string) {
     onChange(id);
@@ -3407,7 +3448,7 @@ export function LoggerPicker({
         >
           <span className="truncate">
             {selected ? (
-              `${selected.company} · ${selected.model}`
+              [selected.company, selected.model].filter(Boolean).join(" · ")
             ) : (
               <span className="text-muted-foreground">בחר רשם...</span>
             )}
@@ -3442,7 +3483,14 @@ export function LoggerPicker({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {TEMP_LOGGERS.map((l) => (
+              {loggers.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                    לא הוגדרו רשמי טמפרטורה במחסן. הוסיפו פריט בקטגוריה "רשמי טמפרטורה".
+                  </td>
+                </tr>
+              )}
+              {loggers.map((l) => (
                 <tr
                   key={l.id}
                   onClick={() => select(l.id)}

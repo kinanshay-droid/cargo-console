@@ -71,7 +71,8 @@ import {
   getPackageCalc,
   getPackModelCalc,
   LoggerPicker,
-  TEMP_LOGGERS,
+  getLoggerById,
+  loggerName,
   type CargoType,
   type TempSeriesKey,
   type PackSelection,
@@ -128,8 +129,8 @@ function resolveLoggerLabel(
   hasLogger?: boolean | null,
 ): string | undefined {
   if (loggerId) {
-    const logger = TEMP_LOGGERS.find((t) => t.id === loggerId);
-    if (logger) return `${logger.company} ${logger.model}`;
+    const logger = getLoggerById(loggerId);
+    if (logger) return loggerName(logger);
   }
   if (hasLogger === true) return "יש רשם (ללא דגם ספציפי)";
   return undefined;
@@ -1188,8 +1189,8 @@ function CaseDetail() {
     const loggerLabels = form.packSelections
       .filter((sel) => sel.qty > 0 && sel.loggerId)
       .map((sel) => {
-        const l = TEMP_LOGGERS.find((tl) => tl.id === sel.loggerId);
-        return l ? `${l.company} ${l.model}` : sel.loggerId!;
+        const l = getLoggerById(sel.loggerId);
+        return l ? loggerName(l) : sel.loggerId!;
       });
 
     // Multi-stop drop shipments (Multi Pickup / Multi Drop / Milk Run etc.)

@@ -5,7 +5,8 @@ import {
   COOLGUARD_MODELS,
   BIOTHERM_MODELS,
   ATTR_OPTIONS,
-  TEMP_LOGGERS,
+  getLoggerById,
+  loggerName,
   getPackageCalc,
   getPackageDimsCm,
   getPackModelCalc,
@@ -206,8 +207,8 @@ export function parsePackSelections(raw: unknown): PackSelection[] {
 // shipments only) the simple "יש רשם" yes/no flag with no specific device.
 function loggerLabel(loggerId: string | null | undefined, hasLogger?: boolean | null): string {
   if (loggerId) {
-    const l = TEMP_LOGGERS.find((t) => t.id === loggerId);
-    return l ? `${l.company} ${l.model}` : "—";
+    const l = getLoggerById(loggerId);
+    return l ? loggerName(l) : "—";
   }
   if (hasLogger === true) return "יש רשם";
   return "—";
