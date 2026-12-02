@@ -1683,6 +1683,11 @@ export function NewQuoteDialog({
       <DialogContent
         dir="rtl"
         className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0"
+        // A multi-step form with a lot of typed input: a stray click outside
+        // the window (or Esc) must not throw it away. Closing is only via the
+        // X button or the explicit cancel button.
+        onInteractOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => e.preventDefault()}
       >
         <div className="shrink-0 border-b bg-muted/30 p-6">
           <DialogHeader className="text-right">
