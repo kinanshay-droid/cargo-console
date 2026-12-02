@@ -29,7 +29,7 @@ export function SupportBanner() {
   return (
     <div
       dir="rtl"
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning/15 px-6 py-2.5 text-sm"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning/15 px-6 py-2.5 text-sm print:hidden"
     >
       <span className="flex items-center gap-2 font-medium">
         <ShieldAlert className="h-4 w-4" />
