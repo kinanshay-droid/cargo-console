@@ -93,6 +93,7 @@ import { REVIEW_STATUS_OPTIONS, getReviewStatusStyle } from "@/lib/review-status
 import { PackagingChecklistLauncher } from "@/components/packaging-checklist-dialog";
 import type { ChecklistCaseSnapshot, ChecklistBox } from "@/lib/packaging-checklist";
 import { CourierTaskReportLauncher } from "@/components/courier-task-report-dialog";
+import { CaseDocumentsLauncher } from "@/components/case-documents-dialog";
 import {
   buildCourierTaskReportHtml,
   type CourierTaskReportData,
@@ -1441,6 +1442,7 @@ function CaseDetail() {
         {form && caseRow ? (
           <div className="flex flex-wrap items-center gap-2">
             <ActionButtonGroup onSave={handleSave} saving={saving} />
+            <CaseDocumentsLauncher caseId={id} />
             {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
             {courierReportData && form.critilog.courierId && (
               <Button
