@@ -397,7 +397,7 @@ export function MayanQuoteDocument({ data }: { data: MayanQuoteData }) {
             </div>
           </div>
           <div className="flex-1 px-6 text-center text-xs tracking-[0.3em] text-muted-foreground">
-            - - - - ✈ - - - -
+            - - - - <span className="inline-block -scale-x-100">✈</span> - - - -
           </div>
           <div className="text-end">
             <div className="text-[10px] text-muted-foreground">יעד</div>
