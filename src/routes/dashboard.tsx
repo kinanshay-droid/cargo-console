@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useOrgLogo } from "@/hooks/use-org-logo";
+import { useOrgBoxCatalog } from "@/components/new-quote-dialog";
 import { SupportBanner } from "@/components/support-banner";
 import { ContactButton } from "@/components/contact-button";
 import { countPendingCompanyRequests } from "@/lib/company-requests.functions";
@@ -144,6 +145,9 @@ function DashboardLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { isAdmin, isPlatformAdmin, isLoading: meLoading, user, hasPermission } = useCurrentUser();
   const orgLogo = useOrgLogo();
+  // Keeps the shared packaging catalog (used by quote/shipment calculations
+  // and printouts) in sync with this organization's warehouse boxes.
+  useOrgBoxCatalog();
   const { t } = useI18n();
   const [sessionChecked, setSessionChecked] = useState(false);
   const countPendingFn = useServerFn(countPendingCompanyRequests);

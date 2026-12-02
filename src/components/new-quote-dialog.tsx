@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { createQuote } from "@/lib/quotes.functions";
 import { listCustomers } from "@/lib/customers.functions";
+import { listWarehouseItems, type WarehouseItem } from "@/lib/warehouse.functions";
 import { toast } from "sonner";
 import {
   DROP_TYPE_SPECS,
@@ -588,6 +589,75 @@ export type PackSelection = {
   loggerDataRead?: boolean;
 };
 
+// -------- Organization packaging catalog (from the warehouse) --------
+// Each organization picks shipment packaging from the boxes defined in its
+// own warehouse (מארזים חדשים / מחודשים), tagged with the temperature series
+// they suit. Dimensions are stored in cm in the warehouse; the catalog rows
+// below keep the "L×W×H" mm strings the calculation code already parses.
+// The static CoolGuard/BioTherm tables remain only as a fallback so quotes
+// saved earlier with those model names still calculate.
+export type OrgBoxModel = {
+  model: string;
+  payload: string;
+  inner: string;
+  outer: string;
+  tare: string;
+  tempSeries: string[];
+};
+
+let orgBoxCatalog: OrgBoxModel[] = [];
+
+const mmDims = (d: { length: number | null; width: number | null; height: number | null }) =>
+  d.length && d.width && d.height
+    ? [d.length, d.width, d.height].map((v) => String(Math.round(v * 100) / 10)).join("×")
+    : "";
+
+export function warehouseItemToBoxModel(item: WarehouseItem): OrgBoxModel {
+  const i = item.internalDims;
+  const liters =
+    i.length && i.width && i.height
+      ? `${Math.round(((i.length * i.width * i.height) / 1000) * 10) / 10}L`
+      : "";
+  return {
+    model: item.name,
+    payload: liters,
+    inner: mmDims(item.internalDims),
+    outer: mmDims(item.externalDims),
+    tare: item.weightKg != null ? `${item.weightKg} kg` : "",
+    tempSeries: item.tempSeries,
+  };
+}
+
+export function setOrgBoxCatalog(models: OrgBoxModel[]) {
+  orgBoxCatalog = models;
+}
+
+/** Boxes from the organization's warehouse that suit a temperature series. */
+export function boxModelsForSeries(series: string): OrgBoxModel[] {
+  return orgBoxCatalog.filter((m) => m.tempSeries.includes(series));
+}
+
+/**
+ * Loads the organization's warehouse boxes (RLS-scoped to its own org) and
+ * keeps the module-level catalog in sync, so every calculation and picker
+ * reads the same list. Call from any component that renders a box picker.
+ */
+export function useOrgBoxCatalog(): OrgBoxModel[] {
+  const listFn = useServerFn(listWarehouseItems);
+  const { data } = useQuery({
+    queryKey: ["warehouse-items"],
+    queryFn: () => listFn(),
+    staleTime: 60_000,
+  });
+  return useMemo(() => {
+    const models = (data ?? [])
+      .filter((i) => i.active && (i.category === "boxes" || i.category === "boxes_refurbished"))
+      .map(warehouseItemToBoxModel);
+    setOrgBoxCatalog(models);
+    return models;
+  }, [data]);
+}
+
 // key format is "<tempSeries>:<model name>" (see the catalog tables below).
 // deepFrozen always maps to the BioTherm catalog, every other series to
 // CoolGuard — both catalogs share the same outer/tare shape, so one
@@ -602,8 +672,11 @@ export type PackSelection = {
 export function getPackModelCalc(sel: PackSelection, isImportShipment = false) {
   const modelName = sel.key.slice(sel.key.indexOf(":") + 1);
   const isBio = sel.key.startsWith("deepFrozen:");
-  const catalog = isBio ? BIOTHERM_MODELS : COOLGUARD_MODELS;
-  const m = catalog.find((x) => x.model === modelName);
+  const catalog: { model: string; outer: string; tare: string }[] = isBio
+    ? BIOTHERM_MODELS
+    : COOLGUARD_MODELS;
+  const m =
+    orgBoxCatalog.find((x) => x.model === modelName) ?? catalog.find((x) => x.model === modelName);
   const productWeight = sel.productWeight ?? 0;
   // Dry ice is real mass carried in the box — same as the product itself —
   // so it belongs in gross weight alongside tare + productWeight, not just
@@ -765,28 +838,32 @@ function addDaysISO(n: number) {
 }
 
 // -------- Packaging Recommendation Engine wiring --------
-// Matches a package row's dimensions against the CoolGuard catalog (internal
-// dims + a standard packing clearance) and ranks the fitting options.
-// BioTherm isn't included here: Intelsius doesn't publish internal
-// dimensions for that range, so there's nothing for the engine to fit against.
+// Matches a package row's dimensions against the organization's warehouse
+// boxes (internal dims + a standard packing clearance) and ranks the fitting
+// options. Boxes without internal dimensions can't be fitted and are skipped.
 const PACKAGING_CLEARANCE_MM = 15;
 
-const COOLGUARD_CATALOG: PackageModel[] = COOLGUARD_MODELS.map((m, idx) => {
-  const [internalLength, internalWidth, internalHeight] = m.inner
-    .split("×")
-    .map((v) => parseFloat(v) || 0);
-  return {
-    id: m.model.toLowerCase().replace(/\s+/g, "-"),
-    manufacturer: "CoolGuard",
-    model: m.model,
-    internalLength,
-    internalWidth,
-    internalHeight,
-    clearance: PACKAGING_CLEARANCE_MM,
-    priority: idx + 1,
-    active: true,
-  };
-});
+// Built from the organization's warehouse boxes that have internal dimensions.
+function recommendationCatalog(): PackageModel[] {
+  return orgBoxCatalog
+    .map((m, idx) => {
+      const [internalLength, internalWidth, internalHeight] = m.inner
+        .split("×")
+        .map((v) => parseFloat(v) || 0);
+      return {
+        id: m.model.toLowerCase().replace(/\s+/g, "-"),
+        manufacturer: "",
+        model: m.model,
+        internalLength,
+        internalWidth,
+        internalHeight,
+        clearance: PACKAGING_CLEARANCE_MM,
+        priority: idx + 1,
+        active: true,
+      };
+    })
+    .filter((m) => m.internalLength && m.internalWidth && m.internalHeight);
+}
 
 const packagingRecommendationService = new PackagingRecommendationService();
 
@@ -805,7 +882,7 @@ export function getPackagingRecommendations(
     weight: parseFloat(pkg.unitWeight) || undefined,
     temperatureProfile,
   };
-  return packagingRecommendationService.recommend(cargo, COOLGUARD_CATALOG);
+  return packagingRecommendationService.recommend(cargo, recommendationCatalog());
 }
 
 export function NewQuoteDialog({
@@ -817,6 +894,7 @@ export function NewQuoteDialog({
   onOpenChange: (v: boolean) => void;
   onSaved?: () => void;
 }) {
+  const orgBoxes = useOrgBoxCatalog();
   const [step, setStep] = useState(1);
   const stepScrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1022,7 +1100,8 @@ export function NewQuoteDialog({
     setPackSelections((arr) => arr.map((s) => (s.key === key ? { ...s, dryIceQty } : s)));
   const packModelCalcs = useMemo(
     () => packSelections.map((sel) => getPackModelCalc(sel, kind === "import")),
-    [packSelections, kind],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [packSelections, kind, orgBoxes],
   );
   const [packages, setPackages] = useState<PackageRow[]>([makePackageRow()]);
   const updatePackage = (id: string, patch: Partial<PackageRow>) =>
@@ -2289,189 +2368,130 @@ export function NewQuoteDialog({
                                 אפשר לבחור כמה סוגי אריזה שונים, כל אחד בכמות משלו
                               </span>
                             </div>
-                            {series === "deepFrozen" ? (
-                              <table className="w-full text-sm">
-                                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                                  <tr>
-                                    <th className="w-28 px-2 py-2 text-center font-medium">כמות</th>
-                                    <th className="px-3 py-2 text-right font-medium">דגם</th>
-                                    <th className="px-3 py-2 text-right font-medium">קטגוריה</th>
-                                    <th className="px-3 py-2 text-right font-medium">
-                                      מידות חיצוניות
-                                    </th>
-                                    <th className="px-3 py-2 text-right font-medium">Tare</th>
-                                    <th className="w-28 px-3 py-2 text-right font-medium">
-                                      {productWeightColLabel}
-                                    </th>
-                                    <th className="px-3 py-2 text-right font-medium">משקל נפחי</th>
-                                    <th className="px-3 py-2 text-right font-medium">משך</th>
-                                    <th className="w-24 px-3 py-2 text-right font-medium">
-                                      קרח יבש (ק״ג)
-                                    </th>
-                                    <th className="w-44 px-3 py-2 text-right font-medium">
-                                      רשם טמפרטורה
-                                    </th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {BIOTHERM_MODELS.map((m) => {
-                                    const key = `${series}:${m.model}`;
-                                    const qty = getPackQty(key);
-                                    const productWeight = getPackProductWeight(key);
-                                    const dryIceQty = getPackDryIceQty(key);
-                                    const calc =
-                                      qty > 0
-                                        ? getPackModelCalc(
-                                            {
-                                              key,
-                                              qty,
-                                              productWeight: Number(productWeight) || 0,
-                                              dryIceQty: Number(dryIceQty) || 0,
-                                            },
-                                            kind === "import",
-                                          )
-                                        : null;
-                                    return (
-                                      <tr
-                                        key={m.model}
-                                        className={cn(
-                                          "border-t transition",
-                                          qty > 0 && "bg-primary/5",
-                                        )}
-                                      >
-                                        <td className="px-2 py-2">
-                                          <PackQtyStepper
-                                            value={qty}
-                                            onChange={(v) => setPackQty(key, v)}
-                                          />
-                                        </td>
-                                        <td className="px-3 py-2 font-medium">{m.model}</td>
-                                        <td className="px-3 py-2 text-muted-foreground">
-                                          {m.category}
-                                        </td>
-                                        <td className="px-3 py-2 text-muted-foreground">
-                                          {m.outer}
-                                        </td>
-                                        <td className="px-3 py-2">{m.tare}</td>
-                                        <td className="px-3 py-2">
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            step="0.1"
-                                            disabled={qty === 0}
-                                            value={productWeight}
-                                            onChange={(e) =>
-                                              setPackProductWeight(key, Number(e.target.value) || 0)
-                                            }
-                                            className="w-20 rounded border bg-background px-2 py-1 text-sm disabled:opacity-40"
-                                          />
-                                        </td>
-                                        <td className="px-3 py-2 text-muted-foreground">
-                                          {calc
-                                            ? `${calc.volumetricWeight.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ק"ג`
-                                            : ""}
-                                        </td>
-                                        <td className="px-3 py-2">{m.duration}</td>
-                                        <td className="px-3 py-2">
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            step="0.1"
-                                            disabled={qty === 0}
-                                            value={dryIceQty}
-                                            onChange={(e) =>
-                                              setPackDryIceQty(key, Number(e.target.value) || 0)
-                                            }
-                                            className="w-20 rounded border bg-background px-2 py-1 text-sm disabled:opacity-40"
-                                          />
-                                        </td>
-                                        <td className="px-3 py-2">
-                                          {qty > 0 && renderLoggerCell(key)}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            ) : (
-                              <table className="w-full text-sm">
-                                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                                  <tr>
-                                    <th className="w-28 px-2 py-2 text-center font-medium">כמות</th>
-                                    <th className="px-3 py-2 text-right font-medium">דגם</th>
-                                    <th className="px-3 py-2 text-right font-medium">Payload</th>
-                                    <th className="px-3 py-2 text-right font-medium">
-                                      מידות חיצוניות
-                                    </th>
-                                    <th className="px-3 py-2 text-right font-medium">Tare</th>
-                                    <th className="w-28 px-3 py-2 text-right font-medium">
-                                      {productWeightColLabel}
-                                    </th>
-                                    <th className="px-3 py-2 text-right font-medium">משקל נפחי</th>
-                                    <th className="w-44 px-3 py-2 text-right font-medium">
-                                      רשם טמפרטורה
-                                    </th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {COOLGUARD_MODELS.map((m) => {
-                                    const key = `${series}:${m.model}`;
-                                    const qty = getPackQty(key);
-                                    const productWeight = getPackProductWeight(key);
-                                    const calc =
-                                      qty > 0
-                                        ? getPackModelCalc(
-                                            { key, qty, productWeight: Number(productWeight) || 0 },
-                                            kind === "import",
-                                          )
-                                        : null;
-                                    return (
-                                      <tr
-                                        key={m.model}
-                                        className={cn(
-                                          "border-t transition",
-                                          qty > 0 && "bg-primary/5",
-                                        )}
-                                      >
-                                        <td className="px-2 py-2">
-                                          <PackQtyStepper
-                                            value={qty}
-                                            onChange={(v) => setPackQty(key, v)}
-                                          />
-                                        </td>
-                                        <td className="px-3 py-2 font-medium">{m.model}</td>
-                                        <td className="px-3 py-2">{m.payload}</td>
-                                        <td className="px-3 py-2 text-muted-foreground">
-                                          {m.outer}
-                                        </td>
-                                        <td className="px-3 py-2">{m.tare}</td>
-                                        <td className="px-3 py-2">
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            step="0.1"
-                                            disabled={qty === 0}
-                                            value={productWeight}
-                                            onChange={(e) =>
-                                              setPackProductWeight(key, Number(e.target.value) || 0)
-                                            }
-                                            className="w-20 rounded border bg-background px-2 py-1 text-sm disabled:opacity-40"
-                                          />
-                                        </td>
-                                        <td className="px-3 py-2 text-muted-foreground">
-                                          {calc
-                                            ? `${calc.volumetricWeight.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ק"ג`
-                                            : ""}
-                                        </td>
-                                        <td className="px-3 py-2">
-                                          {qty > 0 && renderLoggerCell(key)}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            )}
+                            {(() => {
+                              const models = boxModelsForSeries(series);
+                              const isBio = series === "deepFrozen";
+                              if (models.length === 0) {
+                                return (
+                                  <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+                                    לא הוגדרו במחסן מארזים לטווח טמפרטורה זה. הוסיפו מארז במחסן
+                                    וסמנו בו את הטווח.
+                                  </div>
+                                );
+                              }
+                              return (
+                                <table className="w-full text-sm">
+                                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                                    <tr>
+                                      <th className="w-28 px-2 py-2 text-center font-medium">
+                                        כמות
+                                      </th>
+                                      <th className="px-3 py-2 text-right font-medium">דגם</th>
+                                      <th className="px-3 py-2 text-right font-medium">Payload</th>
+                                      <th className="px-3 py-2 text-right font-medium">
+                                        מידות חיצוניות
+                                      </th>
+                                      <th className="px-3 py-2 text-right font-medium">Tare</th>
+                                      <th className="w-28 px-3 py-2 text-right font-medium">
+                                        {productWeightColLabel}
+                                      </th>
+                                      <th className="px-3 py-2 text-right font-medium">
+                                        משקל נפחי
+                                      </th>
+                                      {isBio && (
+                                        <th className="w-24 px-3 py-2 text-right font-medium">
+                                          קרח יבש (ק״ג)
+                                        </th>
+                                      )}
+                                      <th className="w-44 px-3 py-2 text-right font-medium">
+                                        רשם טמפרטורה
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {models.map((m) => {
+                                      const key = `${series}:${m.model}`;
+                                      const qty = getPackQty(key);
+                                      const productWeight = getPackProductWeight(key);
+                                      const dryIceQty = getPackDryIceQty(key);
+                                      const calc =
+                                        qty > 0
+                                          ? getPackModelCalc(
+                                              {
+                                                key,
+                                                qty,
+                                                productWeight: Number(productWeight) || 0,
+                                                dryIceQty: Number(dryIceQty) || 0,
+                                              },
+                                              kind === "import",
+                                            )
+                                          : null;
+                                      return (
+                                        <tr
+                                          key={m.model}
+                                          className={cn(
+                                            "border-t transition",
+                                            qty > 0 && "bg-primary/5",
+                                          )}
+                                        >
+                                          <td className="px-2 py-2">
+                                            <PackQtyStepper
+                                              value={qty}
+                                              onChange={(v) => setPackQty(key, v)}
+                                            />
+                                          </td>
+                                          <td className="px-3 py-2 font-medium">{m.model}</td>
+                                          <td className="px-3 py-2">{m.payload || "—"}</td>
+                                          <td className="px-3 py-2 text-muted-foreground" dir="ltr">
+                                            {m.outer || "—"}
+                                          </td>
+                                          <td className="px-3 py-2">{m.tare || "—"}</td>
+                                          <td className="px-3 py-2">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step="0.1"
+                                              disabled={qty === 0}
+                                              value={productWeight}
+                                              onChange={(e) =>
+                                                setPackProductWeight(
+                                                  key,
+                                                  Number(e.target.value) || 0,
+                                                )
+                                              }
+                                              className="w-20 rounded border bg-background px-2 py-1 text-sm disabled:opacity-40"
+                                            />
+                                          </td>
+                                          <td className="px-3 py-2 text-muted-foreground">
+                                            {calc
+                                              ? `${calc.volumetricWeight.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ק"ג`
+                                              : ""}
+                                          </td>
+                                          {isBio && (
+                                            <td className="px-3 py-2">
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                step="0.1"
+                                                disabled={qty === 0}
+                                                value={dryIceQty}
+                                                onChange={(e) =>
+                                                  setPackDryIceQty(key, Number(e.target.value) || 0)
+                                                }
+                                                className="w-20 rounded border bg-background px-2 py-1 text-sm disabled:opacity-40"
+                                              />
+                                            </td>
+                                          )}
+                                          <td className="px-3 py-2">
+                                            {qty > 0 && renderLoggerCell(key)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              );
+                            })()}
                           </div>
                         );
                       })}

@@ -17,8 +17,8 @@ import {
   PackQtyStepper,
   LoggerPicker,
   TEMP_SERIES,
-  COOLGUARD_MODELS,
-  BIOTHERM_MODELS,
+  boxModelsForSeries,
+  useOrgBoxCatalog,
   CARGO_TYPES,
   ATTR_OPTIONS,
   SERVICE_LIST,
@@ -283,6 +283,7 @@ function parseShipmentTypeTags(raw: unknown): string[] {
 }
 
 function EditQuote() {
+  const orgBoxes = useOrgBoxCatalog();
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const getQuoteFn = useServerFn(getQuote);
@@ -628,7 +629,8 @@ function EditQuote() {
       form
         ? form.packSelections.map((sel) => getPackModelCalc(sel, form.shipmentKind === "import"))
         : [],
-    [form?.packSelections, form?.shipmentKind],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [form?.packSelections, form?.shipmentKind, orgBoxes],
   );
   const packageTotals = useMemo(() => {
     const grossWeight =
@@ -1170,8 +1172,7 @@ function EditQuote() {
                 return (
                   <div key={series} className="mt-4">
                     <div className="mb-2 text-xs font-medium text-muted-foreground">
-                      {seriesMeta?.icon} {seriesMeta?.label} — קטלוג{" "}
-                      {isBio ? "BioTherm" : "CoolGuard"}
+                      {seriesMeta?.icon} {seriesMeta?.label} — מארזים מהמחסן
                     </div>
                     <div className="overflow-x-auto rounded-lg border">
                       <table className="w-full text-sm">
@@ -1179,9 +1180,7 @@ function EditQuote() {
                           <tr>
                             <th className="w-28 px-2 py-2 text-center font-medium">כמות</th>
                             <th className="px-3 py-2 text-right font-medium">דגם</th>
-                            <th className="px-3 py-2 text-right font-medium">
-                              {isBio ? "קטגוריה / משך" : "משקל נפחי ליח'"}
-                            </th>
+                            <th className="px-3 py-2 text-right font-medium">משקל נפחי ליח'</th>
                             <th className="w-28 px-3 py-2 text-right font-medium">
                               משקל מוצר (ק״ג)
                             </th>
@@ -1194,7 +1193,7 @@ function EditQuote() {
                           </tr>
                         </thead>
                         <tbody>
-                          {(isBio ? BIOTHERM_MODELS : COOLGUARD_MODELS).map((m) => {
+                          {boxModelsForSeries(series).map((m) => {
                             const key = `${series}:${m.model}`;
                             const qty = getPackQty(key);
                             const productWeight = getPackProductWeight(key);
@@ -1210,11 +1209,9 @@ function EditQuote() {
                                 </td>
                                 <td className="px-3 py-2 font-medium">{m.model}</td>
                                 <td className="px-3 py-2 text-muted-foreground">
-                                  {isBio
-                                    ? `${(m as { category: string }).category} · ${(m as { duration: string }).duration}`
-                                    : unitCalc.volumetricWeight
-                                      ? `${unitCalc.volumetricWeight.toFixed(1)} ק״ג`
-                                      : ""}
+                                  {unitCalc.volumetricWeight
+                                    ? `${unitCalc.volumetricWeight.toFixed(1)} ק״ג`
+                                    : ""}
                                 </td>
                                 <td className="px-3 py-2">
                                   <input
