@@ -319,7 +319,7 @@ function WarehouseItemsTable({
   togglePending: boolean;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
@@ -327,6 +327,9 @@ function WarehouseItemsTable({
             <TableHead className="text-right">קטגוריה</TableHead>
             <TableHead className="text-right">מק"ט</TableHead>
             <TableHead className="text-right">כמות במלאי</TableHead>
+            <TableHead className="text-right">מידות (ס״מ)</TableHead>
+            <TableHead className="text-right">משקל</TableHead>
+            <TableHead className="text-right">טווחי טמפרטורה</TableHead>
             <TableHead className="text-right">עלות יחידה</TableHead>
             <TableHead className="text-right">עלות מכירה</TableHead>
             <TableHead className="text-right">תוקף</TableHead>
@@ -337,7 +340,7 @@ function WarehouseItemsTable({
         <TableBody>
           {items.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+              <TableCell colSpan={12} className="py-10 text-center text-muted-foreground">
                 {emptyMessage}
               </TableCell>
             </TableRow>
@@ -358,6 +361,51 @@ function WarehouseItemsTable({
                   </span>
                   {isLowStock(item) && (
                     <Badge className="mr-2 bg-destructive/10 text-destructive">מלאי נמוך</Badge>
+                  )}
+                  {item.minThreshold != null && (
+                    <div className="text-xs text-muted-foreground">
+                      מינימום: {item.minThreshold} {item.unit}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                  {formatDims(item.externalDims) || formatDims(item.internalDims) ? (
+                    <>
+                      {formatDims(item.externalDims) && (
+                        <div>
+                          חיצוני: <span dir="ltr">{formatDims(item.externalDims)}</span>
+                          {dimsLiters(item.externalDims) != null && (
+                            <span> ({dimsLiters(item.externalDims)} ל׳)</span>
+                          )}
+                        </div>
+                      )}
+                      {formatDims(item.internalDims) && (
+                        <div>
+                          פנימי: <span dir="ltr">{formatDims(item.internalDims)}</span>
+                          {dimsLiters(item.internalDims) != null && (
+                            <span> ({dimsLiters(item.internalDims)} ל׳)</span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  {item.weightKg != null ? `${item.weightKg.toLocaleString("he-IL")} ק״ג` : "—"}
+                </TableCell>
+                <TableCell>
+                  {item.tempSeries.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {TEMP_SERIES.filter((ts) => item.tempSeries.includes(ts.key)).map((ts) => (
+                        <Badge key={ts.key} variant="outline" className="text-[10px]" dir="ltr">
+                          {ts.label}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
@@ -928,6 +976,18 @@ function WarehousePage() {
       )}
     </div>
   );
+}
+
+function formatDims(d: { length: number | null; width: number | null; height: number | null }) {
+  const parts = [d.length, d.width, d.height];
+  if (parts.every((v) => v == null)) return "";
+  return parts.map((v) => (v == null ? "?" : String(v))).join(" × ");
+}
+
+function dimsLiters(d: { length: number | null; width: number | null; height: number | null }) {
+  if (d.length == null || d.width == null || d.height == null) return null;
+  const l = (d.length * d.width * d.height) / 1000;
+  return l > 0 ? l.toLocaleString("he-IL", { maximumFractionDigits: 1 }) : null;
 }
 
 async function openProductSheet(path: string) {
