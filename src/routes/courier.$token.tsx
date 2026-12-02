@@ -775,22 +775,12 @@ function ProofSection({
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (files.length === 0) return;
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-              if (typeof reader.result === "string") resolve(reader.result);
-              else reject(new Error("קריאת הקובץ נכשלה"));
-            };
-            reader.onerror = () => reject(new Error("קריאת הקובץ נכשלה"));
-            reader.readAsDataURL(file);
-          }),
-      ),
-    )
+    // Phone photos are 4-12MB and sometimes HEIC/WebP. Re-encode each one as a
+    // reduced JPEG in the browser first: far smaller to send over mobile data,
+    // and always a format the server accepts.
+    Promise.all(files.map((file) => compressImageToJpegDataUrl(file)))
       .then((dataUrls) => onUploadPhotos(dataUrls))
-      .catch(() => toast.error("קריאת אחת התמונות נכשלה"));
+      .catch((err) => toast.error(err instanceof Error ? err.message : "קריאת אחת התמונות נכשלה"));
   }
 
   return (
@@ -946,4 +936,32 @@ function SignaturePad({
       </div>
     </div>
   );
+}
+
+// Decodes an image file and re-encodes it as a JPEG data URL, scaled so its
+// longest side is at most `maxSide` px.
+async function compressImageToJpegDataUrl(
+  file: File,
+  maxSide = 1600,
+  quality = 0.8,
+): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("לא ניתן לקרוא את התמונה (פורמט לא נתמך)"));
+      el.src = url;
+    });
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("לא ניתן לעבד את התמונה");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", quality);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
