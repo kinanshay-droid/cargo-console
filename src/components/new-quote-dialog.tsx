@@ -1026,7 +1026,6 @@ export function NewQuoteDialog({
   // Chilled, some Frozen) — "none" is mutually exclusive with the rest.
   const [tempSeriesList, setTempSeriesList] = useState<TempSeriesKey[]>([]);
   const [tempSeriesNone, setTempSeriesNone] = useState(false);
-  const tempSeriesChosen = tempSeriesNone || tempSeriesList.length > 0;
   const toggleTempSeriesNone = () => {
     setTempSeriesNone(true);
     setTempSeriesList([]);
@@ -1416,9 +1415,14 @@ export function NewQuoteDialog({
     if (step === 3) {
       if (cargoType === null) missing.push("סוג מטען");
       if (cargoType === "temperature") {
-        if (!tempSeriesChosen) missing.push("סדרת טמפרטורה");
-        if (tempSeriesList.length > 0 && packSelections.length === 0)
-          missing.push("בחירת אריזה מהקטלוג");
+        // Packaging from the warehouse list and manual dimensions are
+        // independent: either one (or both) is enough to continue, as is an
+        // explicit "no defined packaging" choice.
+        const hasCatalogPick = packSelections.some((sel) => sel.qty > 0);
+        const hasManualPackage = packages.some((pkg) => !!getPackageDimsCm(pkg));
+        if (!hasCatalogPick && !hasManualPackage && !tempSeriesNone) {
+          missing.push("בחירת אריזה מהרשימה או הזנת מידות ידנית");
+        }
       }
       if (packages.some((pkg) => pkg.pallet === null)) missing.push("סוג משטח/מארז");
       return missing;
@@ -1447,8 +1451,7 @@ export function NewQuoteDialog({
     deliveryAddress,
     deliveryContacts,
     cargoType,
-    tempSeriesChosen,
-    tempSeriesList,
+    tempSeriesNone,
     packSelections,
     packages,
     shipmentMode,
