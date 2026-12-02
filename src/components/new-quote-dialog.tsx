@@ -1563,8 +1563,11 @@ export function NewQuoteDialog({
         if (!v) reset();
       }}
     >
-      <DialogContent dir="rtl" className="max-w-6xl p-0 overflow-hidden">
-        <div className="border-b bg-muted/30 p-6">
+      <DialogContent
+        dir="rtl"
+        className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0"
+      >
+        <div className="shrink-0 border-b bg-muted/30 p-6">
           <DialogHeader className="text-right">
             <DialogTitle className="flex items-center gap-2 text-xl">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -1633,7 +1636,7 @@ export function NewQuoteDialog({
           </div>
         </div>
 
-        <div ref={stepScrollRef} className="max-h-[60vh] overflow-y-auto p-6">
+        <div ref={stepScrollRef} className="min-h-0 flex-1 overflow-y-auto p-6">
           {step === 1 && (
             <>
               <div className="relative mb-4">
@@ -2889,7 +2892,7 @@ export function NewQuoteDialog({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t bg-muted/30 px-6 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-muted/30 px-6 py-4">
           <div className="flex items-center gap-2">
             {step === 1 && (
               <Button variant="outline" size="sm" className="gap-1">
