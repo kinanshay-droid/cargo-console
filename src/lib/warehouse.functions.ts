@@ -17,10 +17,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 // catalog as TEMP_LOGGERS in new-quote-dialog.tsx); "packaging" covers other
 // consumables (tape, absorbent, void fill...); "equipment" is anything else
 // reusable.
-export type WarehouseCategory =
+export type BuiltinWarehouseCategory =
   "packaging" | "equipment" | "boxes" | "boxes_refurbished" | "loggers";
+// Custom categories are stored as "custom:<name>".
+export type WarehouseCategory = BuiltinWarehouseCategory | `custom:${string}`;
 
-const WAREHOUSE_CATEGORIES: WarehouseCategory[] = [
+const WAREHOUSE_CATEGORIES: BuiltinWarehouseCategory[] = [
   "packaging",
   "equipment",
   "boxes",
@@ -28,10 +30,15 @@ const WAREHOUSE_CATEGORIES: WarehouseCategory[] = [
   "loggers",
 ];
 
+function isValidCategory(value: string): value is WarehouseCategory {
+  return (
+    (WAREHOUSE_CATEGORIES as string[]).includes(value) ||
+    (value.startsWith("custom:") && value.length > 7 && value.length <= 46)
+  );
+}
+
 function normalizeCategory(value: string): WarehouseCategory {
-  return (WAREHOUSE_CATEGORIES as string[]).includes(value)
-    ? (value as WarehouseCategory)
-    : "packaging";
+  return isValidCategory(value) ? (value as WarehouseCategory) : "packaging";
 }
 
 // Same 3-currency set used for quote pricing items (see ItemCurrency in
@@ -182,8 +189,8 @@ export const createWarehouseItem = createServerFn({ method: "POST" })
       productSheets?: ProductSheet[];
     }) => {
       if (!input?.name?.trim()) throw new Error("name is required");
-      if (!WAREHOUSE_CATEGORIES.includes(input.category)) {
-        throw new Error(`category must be one of: ${WAREHOUSE_CATEGORIES.join(", ")}`);
+      if (!isValidCategory(input.category)) {
+        throw new Error("קטגוריה לא תקינה (שם עד 39 תווים)");
       }
       return input;
     },

@@ -20,6 +20,7 @@ import {
   Check,
   Upload,
   Recycle,
+  Tag,
   FileText,
   X,
 } from "lucide-react";
@@ -35,6 +36,7 @@ import {
   type WarehouseItem,
   type ProductSheet,
   type WarehouseCategory,
+  type BuiltinWarehouseCategory,
   type WarehouseCurrency,
   type WarehouseMovementWithItem,
 } from "@/lib/warehouse.functions";
@@ -81,7 +83,7 @@ export const Route = createFileRoute("/dashboard/warehouse")({
   component: WarehousePage,
 });
 
-const CATEGORY_LABEL: Record<WarehouseCategory, string> = {
+const CATEGORY_LABEL: Record<BuiltinWarehouseCategory, string> = {
   boxes: "מארזים חדשים",
   boxes_refurbished: "מארזים מחודשים",
   loggers: "רשמי טמפרטורה",
@@ -89,13 +91,32 @@ const CATEGORY_LABEL: Record<WarehouseCategory, string> = {
   equipment: "ציוד",
 };
 
-const CATEGORY_FILTERS: { value: WarehouseCategory; icon: typeof Boxes; tone: Tone }[] = [
+type CategoryFilter = { value: WarehouseCategory; icon: typeof Boxes; tone: Tone };
+
+const CATEGORY_FILTERS: CategoryFilter[] = [
   { value: "boxes", icon: Package, tone: "accent" },
   { value: "boxes_refurbished", icon: Recycle, tone: "primary" },
   { value: "loggers", icon: Thermometer, tone: "warning" },
   { value: "packaging", icon: Boxes, tone: "success" },
   { value: "equipment", icon: Wrench, tone: "muted" },
 ];
+
+const NEW_CATEGORY = "__new_category__";
+
+function categoryLabel(cat: string): string {
+  return (CATEGORY_LABEL as Record<string, string>)[cat] ?? cat.replace(/^custom:/, "");
+}
+
+/** Built-in categories plus any custom ones that appear in the given rows. */
+function categoryFilters(rows: { category: WarehouseCategory }[]): CategoryFilter[] {
+  const customs = Array.from(
+    new Set(rows.map((r) => r.category).filter((c) => c.startsWith("custom:"))),
+  ).sort((a, b) => a.localeCompare(b, "he"));
+  return [
+    ...CATEGORY_FILTERS,
+    ...customs.map<CategoryFilter>((value) => ({ value, icon: Tag, tone: "muted" })),
+  ];
+}
 
 function isLowStock(item: WarehouseItem): boolean {
   return item.minThreshold != null && item.quantityOnHand <= item.minThreshold;
@@ -157,18 +178,19 @@ function reportSaveScript(filename: string): string {
 // (window.open + document.write + print), since there's no dedicated report
 // route and the data is generated on the fly from whatever's loaded.
 function buildWarehouseReportHtml(items: WarehouseItem[], scopeLabel: string): string {
-  const sectionsHtml = CATEGORY_FILTERS.map(({ value }) => {
-    const group = items.filter((i) => i.category === value);
-    if (group.length === 0) return "";
-    const rowsHtml = group
-      .map((item) => {
-        const low = isLowStock(item);
-        const expiry = expiryStatus(item);
-        const value =
-          item.unitCost != null
-            ? `${(item.unitCost * item.quantityOnHand).toLocaleString("he-IL", { minimumFractionDigits: 2 })} ${CURRENCY_SYMBOL[item.unitCostCurrency]}`
-            : "—";
-        return `<tr>
+  const sectionsHtml = categoryFilters(items)
+    .map(({ value }) => {
+      const group = items.filter((i) => i.category === value);
+      if (group.length === 0) return "";
+      const rowsHtml = group
+        .map((item) => {
+          const low = isLowStock(item);
+          const expiry = expiryStatus(item);
+          const value =
+            item.unitCost != null
+              ? `${(item.unitCost * item.quantityOnHand).toLocaleString("he-IL", { minimumFractionDigits: 2 })} ${CURRENCY_SYMBOL[item.unitCostCurrency]}`
+              : "—";
+          return `<tr>
           <td>${escapeHtml(item.name)}</td>
           <td>${escapeHtml(item.sku || "—")}</td>
           <td class="${low ? "low" : ""}">${item.quantityOnHand} ${escapeHtml(item.unit)}${low ? " (מלאי נמוך)" : ""}</td>
@@ -176,14 +198,15 @@ function buildWarehouseReportHtml(items: WarehouseItem[], scopeLabel: string): s
           <td class="${expiry ? expiry : ""}">${item.expiryDate ? new Date(item.expiryDate).toLocaleDateString("he-IL") : "—"}${expiry === "expired" ? " (פג תוקף)" : expiry === "soon" ? " (בקרוב)" : ""}</td>
           <td>${item.active ? "פעיל" : "בארכיון"}</td>
         </tr>`;
-      })
-      .join("");
-    return `<h3>${escapeHtml(CATEGORY_LABEL[value])} (${group.length})</h3>
+        })
+        .join("");
+      return `<h3>${escapeHtml(categoryLabel(value))} (${group.length})</h3>
       <table>
         <thead><tr><th>שם</th><th>מק"ט</th><th>כמות</th><th>שווי</th><th>תוקף</th><th>סטטוס</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>`;
-  }).join("");
+    })
+    .join("");
 
   const totalsByCurrency: Record<string, number> = {};
   for (const item of items) {
@@ -244,27 +267,29 @@ function buildWarehouseMovementsReportHtml(
   movements: WarehouseMovementWithItem[],
   periodLabel: string,
 ): string {
-  const sectionsHtml = CATEGORY_FILTERS.map(({ value }) => {
-    const group = movements.filter((m) => m.category === value);
-    if (group.length === 0) return "";
-    const rowsHtml = group
-      .map(
-        (m) => `<tr>
+  const sectionsHtml = categoryFilters(movements)
+    .map(({ value }) => {
+      const group = movements.filter((m) => m.category === value);
+      if (group.length === 0) return "";
+      const rowsHtml = group
+        .map(
+          (m) => `<tr>
           <td>${new Date(m.movementDate).toLocaleDateString("he-IL")}</td>
           <td>${escapeHtml(m.itemName)}</td>
           <td class="${m.delta >= 0 ? "in" : "out"}">${m.delta >= 0 ? "+" : ""}${m.delta} ${escapeHtml(m.unit)}</td>
           <td>${escapeHtml(m.reason)}</td>
         </tr>`,
-      )
-      .join("");
-    const received = group.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0);
-    const consumed = group.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
-    return `<h3>${escapeHtml(CATEGORY_LABEL[value])} — ${group.length} תנועות (התקבלו ${received} · נצרכו ${consumed})</h3>
+        )
+        .join("");
+      const received = group.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0);
+      const consumed = group.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
+      return `<h3>${escapeHtml(categoryLabel(value))} — ${group.length} תנועות (התקבלו ${received} · נצרכו ${consumed})</h3>
       <table>
         <thead><tr><th>תאריך</th><th>פריט</th><th>כמות</th><th>סיבה</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>`;
-  }).join("");
+    })
+    .join("");
 
   const totalIn = movements.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0);
   const totalOut = movements.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
@@ -355,7 +380,7 @@ function WarehouseItemsTable({
                   {item.notes && <div className="text-xs text-muted-foreground">{item.notes}</div>}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {CATEGORY_LABEL[item.category]}
+                  {categoryLabel(item.category)}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{item.sku || "—"}</TableCell>
                 <TableCell>
@@ -504,9 +529,9 @@ function todayISO(): string {
 function WarehouseReportDialog({ items }: { items: WarehouseItem[] }) {
   const listMovementsInRangeFn = useServerFn(listWarehouseMovementsInRange);
   const [open, setOpen] = useState(false);
-  const [categories, setCategories] = useState<WarehouseCategory[]>(
-    CATEGORY_FILTERS.map((c) => c.value),
-  );
+  const reportCategories = categoryFilters(items);
+  const [deselected, setDeselected] = useState<WarehouseCategory[]>([]);
+  const categories = reportCategories.map((c) => c.value).filter((v) => !deselected.includes(v));
   const [statusFilter, setStatusFilter] = useState<"active" | "archived" | "all">("active");
   const [itemScope, setItemScope] = useState<"categories" | "specific">("categories");
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -518,7 +543,7 @@ function WarehouseReportDialog({ items }: { items: WarehouseItem[] }) {
   const [toDate, setToDate] = useState(todayISO);
 
   const toggleCategory = (cat: WarehouseCategory) => {
-    setCategories((c) => (c.includes(cat) ? c.filter((v) => v !== cat) : [...c, cat]));
+    setDeselected((d) => (d.includes(cat) ? d.filter((v) => v !== cat) : [...d, cat]));
   };
   const toggleItemSelection = (id: string) => {
     setSelectedItemIds((ids) => (ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id]));
@@ -661,7 +686,7 @@ function WarehouseReportDialog({ items }: { items: WarehouseItem[] }) {
             <div className="space-y-1.5">
               <Label>קטגוריות לכלול בדוח</Label>
               <div className="flex flex-wrap gap-2">
-                {CATEGORY_FILTERS.map(({ value, icon: Icon }) => {
+                {reportCategories.map(({ value, icon: Icon }) => {
                   const checked = categories.includes(value);
                   return (
                     <button
@@ -673,7 +698,7 @@ function WarehouseReportDialog({ items }: { items: WarehouseItem[] }) {
                         checked ? cn(TONE_SOLID.primary, "shadow-sm") : TONE_OUTLINE_BUTTON.primary,
                       )}
                     >
-                      <Icon className="h-3.5 w-3.5" /> {CATEGORY_LABEL[value]}
+                      <Icon className="h-3.5 w-3.5" /> {categoryLabel(value)}
                     </button>
                   );
                 })}
@@ -743,7 +768,7 @@ function WarehouseReportDialog({ items }: { items: WarehouseItem[] }) {
                         </span>
                         <span className="flex-1 truncate font-medium">{item.name}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {CATEGORY_LABEL[item.category]}
+                          {categoryLabel(item.category)}
                         </span>
                       </button>
                     );
@@ -897,7 +922,7 @@ function WarehousePage() {
           >
             <LayoutGrid className="h-3.5 w-3.5" /> הכל
           </button>
-          {CATEGORY_FILTERS.map(({ value, icon: Icon, tone }) => {
+          {categoryFilters(items).map(({ value, icon: Icon, tone }) => {
             const active = categoryFilter === value;
             return (
               <button
@@ -909,7 +934,7 @@ function WarehousePage() {
                   active ? cn(TONE_SOLID[tone], "shadow-sm") : TONE_OUTLINE_BUTTON[tone],
                 )}
               >
-                <Icon className="h-3.5 w-3.5" /> {CATEGORY_LABEL[value]}
+                <Icon className="h-3.5 w-3.5" /> {categoryLabel(value)}
               </button>
             );
           })}
@@ -957,13 +982,13 @@ function WarehousePage() {
         </div>
       ) : (
         <div className="space-y-6">
-          {CATEGORY_FILTERS.map(({ value, icon: Icon }) => {
+          {categoryFilters(filtered).map(({ value, icon: Icon }) => {
             const group = filtered.filter((i) => i.category === value);
             if (group.length === 0) return null;
             return (
               <div key={value}>
                 <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-                  <Icon className="h-4 w-4" /> {CATEGORY_LABEL[value]} ({group.length})
+                  <Icon className="h-4 w-4" /> {categoryLabel(value)} ({group.length})
                 </h2>
                 <WarehouseItemsTable
                   items={group}
@@ -1119,6 +1144,15 @@ function ItemFormDialog({
   const updateFn = useServerFn(updateWarehouseItem);
   const [open, setOpen] = useState(false);
   const isEdit = !!item;
+  const listFn = useServerFn(listWarehouseItems);
+  const { data: existingItems = [] } = useQuery({
+    queryKey: ["warehouse-items"],
+    queryFn: () => listFn(),
+  });
+  const customCategories = categoryFilters(existingItems)
+    .map((c) => c.value)
+    .filter((v) => v.startsWith("custom:"));
+  const [newCategoryName, setNewCategoryName] = useState("");
 
   const [form, setForm] = useState({
     name: item?.name ?? "",
@@ -1141,6 +1175,10 @@ function ItemFormDialog({
   });
   const [uploadingSheet, setUploadingSheet] = useState(false);
   const { user: currentUser } = useCurrentUser();
+  const creatingCategory = (form.category as string) === NEW_CATEGORY;
+  const resolvedCategory = (
+    creatingCategory ? `custom:${newCategoryName.trim()}` : form.category
+  ) as WarehouseCategory;
   const isBox = form.category === "boxes" || form.category === "boxes_refurbished";
   const boxExtras = isBox
     ? {
@@ -1165,7 +1203,7 @@ function ItemFormDialog({
             data: {
               id: item.id,
               name: form.name,
-              category: form.category,
+              category: resolvedCategory,
               sku: form.sku || null,
               unit: form.unit,
               minThreshold: form.minThreshold ? Number(form.minThreshold) : null,
@@ -1181,7 +1219,7 @@ function ItemFormDialog({
         : createFn({
             data: {
               name: form.name,
-              category: form.category,
+              category: resolvedCategory,
               sku: form.sku || null,
               unit: form.unit,
               quantityOnHand: form.quantityOnHand,
@@ -1267,8 +1305,24 @@ function ItemFormDialog({
                 <SelectItem value="loggers">רשמי טמפרטורה</SelectItem>
                 <SelectItem value="packaging">פריט אריזה</SelectItem>
                 <SelectItem value="equipment">ציוד</SelectItem>
+                {customCategories.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {categoryLabel(c)}
+                  </SelectItem>
+                ))}
+                <SelectItem value={NEW_CATEGORY}>+ קטגוריה חדשה…</SelectItem>
               </SelectContent>
             </Select>
+            {creatingCategory && (
+              <Input
+                autoFocus
+                required
+                maxLength={39}
+                placeholder="שם הקטגוריה החדשה"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+              />
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
