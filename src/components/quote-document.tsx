@@ -14,6 +14,11 @@ import {
   type TempSeriesKey,
 } from "@/components/new-quote-dialog";
 import { TONE_BADGE, TONE_BADGE_ON_PRIMARY, type Tone } from "@/lib/theme";
+import {
+  MayanQuoteDocument,
+  useIsMayanTemplate,
+  type MayanQuoteData,
+} from "@/components/quote-document-mayan";
 
 // ============================================================
 // Customer-facing quote document — mirrors the layout of a
@@ -216,6 +221,9 @@ export type PricingRow = {
   unitPrice: number;
   currency: string;
   total: number;
+  // Optional grouping/notes carried by pricing items saved from the quote editor.
+  group: string;
+  note: string;
 };
 
 export function parsePricingItems(raw: unknown, fallbackCurrency: string): PricingRow[] {
@@ -231,7 +239,18 @@ export function parsePricingItems(raw: unknown, fallbackCurrency: string): Prici
       const total =
         it.total != null ? num(it.total) : it.price != null ? num(it.price) : qty * unitPrice;
       const id = str(it.id) || `price-${idx}`;
-      return { id, desc, qty, unit: str(it.unit), unitPrice, currency, total };
+      const group = str(it.group);
+      return {
+        id,
+        desc,
+        qty,
+        unit: str(it.unit),
+        unitPrice,
+        currency,
+        total,
+        group: group && group !== desc ? group : "",
+        note: str(it.sourceLabel) || str(it.note),
+      };
     })
     .filter((r) => r.desc || r.total);
 }
@@ -346,6 +365,7 @@ export function QuoteDocument({
   quote: unknown;
   visibility?: QuoteVisibility;
 }) {
+  const isMayan = useIsMayanTemplate();
   const v = visibility ?? FULL_VISIBILITY;
   const q = isRecord(quote) ? quote : {};
   const payload = isRecord(q.payload) ? q.payload : {};
@@ -445,6 +465,96 @@ export function QuoteDocument({
   }
 
   const accountManager = isRecord(payload.accountManager) ? payload.accountManager : null;
+
+  if (isMayan) {
+    const contactOf = (c: Record<string, unknown> | undefined) =>
+      c ? { name: str(c.name), phone: str(c.phone), email: str(c.email) } : null;
+    const iata =
+      /\(([A-Z]{3})\)/.exec(destPort)?.[1] ?? (/^[A-Z]{3}$/.test(destPort) ? destPort : "");
+    const seriesLabels = Array.from(
+      new Set(
+        modelCalcsAll
+          .map((c) => c.sel.key.slice(0, c.sel.key.indexOf(":")))
+          .map((k) => TEMP_SERIES.find((t) => t.key === k)?.label)
+          .filter((x): x is string => !!x),
+      ),
+    );
+    const attrLabels = ATTR_OPTIONS.filter((a) => attrs[a.id] === true).map((a) => a.label);
+    const loggerLabels = modelCalcsAll
+      .map((c) => loggerLabel(c.sel.loggerId, c.sel.hasLogger))
+      .filter((x) => x !== "—");
+    const pickupContact = contactOf(pickupContacts[0]);
+    const deliveryContact = contactOf(deliveryContacts[0]);
+    const withAddress = (name: string | undefined, address: string) =>
+      [name, address].filter(Boolean).join(" · ");
+    const kindLabel = SHIPMENT_KIND_LABEL[str(q.shipment_kind)] ?? str(q.shipment_kind);
+    const row = (label: string, value: string) => ({ label, value });
+    const solution = [
+      row(
+        "שיטה · שירות",
+        [kindLabel && `הובלה אווירית · ${kindLabel}`, str(q.airline)].filter(Boolean).join(" · "),
+      ),
+      row(
+        "מסלול",
+        originPort && destPort
+          ? `${originPort} ← ${destPort}${transitPorts.length ? ` · דרך ${transitPorts.join(", ")}` : ""}`
+          : "",
+      ),
+      row("זמן מעבר", transitDaysLabel === "—" ? "" : transitDaysLabel),
+      row("איסוף", pickupAddress),
+      row("אריזה", modelCalcsAll.map((c) => `${c.sel.qty}× ${c.calc.label}`).join(" · ")),
+      row("ניטור", loggerLabels.join(" · ")),
+    ].filter((r) => r.value);
+    const shipment = [
+      row("שולח", withAddress(pickupContact?.name, pickupAddress)),
+      row("נמען", withAddress(deliveryContact?.name, deliveryAddress)),
+      row("כמות", totalQty > 0 ? `${totalQty} יח׳` : ""),
+      row("משקל ברוטו", grossWeight > 0 ? `${grossWeight.toFixed(2)} ק״ג` : ""),
+      row("תנאי מסירה", str(q.incoterm)),
+      row("טמפרטורה", seriesLabels.join(" · ")),
+      row("מאפיינים", attrLabels.join(" · ")),
+    ].filter((r) => r.value);
+    const validUntil = (() => {
+      if (!createdAt) return "—";
+      const d = new Date(new Date(createdAt).getTime() + validityDays * 86_400_000);
+      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB");
+    })();
+    const data: MayanQuoteData = {
+      quoteCode: str(q.quote_code),
+      revision: str(q.revision) || str(payload.revision),
+      createdAt,
+      validUntil,
+      customerRef: str(q.customer_ref),
+      customerName: str(q.customer_name),
+      customerContact: isRecord(payload.customerContact)
+        ? contactOf(payload.customerContact)
+        : null,
+      accountManager: accountManager
+        ? { name: str(accountManager.name), email: str(accountManager.email) }
+        : null,
+      origin: pickupAddress || originPort,
+      destination: deliveryAddress || destPort,
+      destPortCode: iata,
+      solution,
+      shipment,
+      charges: pricingItems.map((r) => ({
+        id: r.id,
+        group: r.group,
+        label: r.desc,
+        note: r.note,
+        basis: r.unit,
+        qty: r.qty,
+        unitPrice: r.unitPrice,
+        total: r.total,
+        currency: r.currency,
+      })),
+      showRoute: v.route,
+      showShipment: v.summary || v.info || v.shipperConsignee,
+      showCosts: v.costs,
+      showTerms: v.terms,
+    };
+    return <MayanQuoteDocument data={data} />;
+  }
 
   const originIcon = <Truck className="h-3 w-3" />;
   const gatewayIcon = <Plane className="h-3 w-3" />;
