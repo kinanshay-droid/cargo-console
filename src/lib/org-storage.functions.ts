@@ -180,10 +180,9 @@ export const uploadCaseDocument = createServerFn({ method: "POST" })
     const bytes = Uint8Array.from(atob(data.dataBase64), (c) => c.charCodeAt(0));
     if (bytes.length > MAX_DOC_BYTES) throw new Error("הקובץ גדול מדי (עד 20MB)");
 
-    const ext = data.fileName.includes(".") ? data.fileName.split(".").pop()!.slice(0, 10) : "bin";
-    const safeExt = ext.replace(/[^A-Za-z0-9]/g, "") || "bin";
+    const { validateDocumentUpload } = await import("@/lib/upload-validation");
+    const { ext: safeExt, contentType } = validateDocumentUpload(data.fileName, bytes);
     const objectName = `${crypto.randomUUID()}.${safeExt}`;
-    const contentType = data.contentType || "application/octet-stream";
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { getOrgS3, s3 } = await import("@/lib/org-storage.server");

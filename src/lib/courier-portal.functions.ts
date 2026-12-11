@@ -583,6 +583,10 @@ export const uploadCourierProof = createServerFn({ method: "POST" })
     const [, mime, base64] = match;
     const ext = mime === "image/png" ? "png" : "jpg";
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    {
+      const { assertImageBytes } = await import("@/lib/upload-validation");
+      assertImageBytes(bytes, mime);
+    }
     // A short random suffix, not just Date.now(), so several photos taken
     // in quick succession (or uploaded together, see uploadFn's sequential
     // loop client-side) never collide on the same storage path.

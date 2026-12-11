@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useServerFn } from "@tanstack/react-start";
+import { DOCUMENT_ACCEPT } from "@/lib/upload-validation";
 import { supabase } from "@/integrations/supabase/client";
 import {
   deleteCaseDocument,
@@ -157,6 +158,7 @@ export function CaseDocumentsLauncher({ caseId }: { caseId: string }) {
               <input
                 ref={fileRef}
                 type="file"
+                accept={DOCUMENT_ACCEPT}
                 className="block w-full text-sm file:me-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
