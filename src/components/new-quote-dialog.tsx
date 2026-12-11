@@ -1302,7 +1302,22 @@ export function NewQuoteDialog({
       if (l) loggerEntries.push({ key: `pkg-${pkg.id}`, label: loggerName(l) });
     }
 
-    if (packagingEntries.length === 0 && loggerEntries.length === 0) return;
+    // Manually-dimensioned pallets/boxes from step 3 (no catalog pick) get
+    // their own rows too, so the pricing table reflects what was entered
+    // instead of the placeholder catalog packaging row.
+    const manualEntries: { key: string; label: string }[] = [];
+    for (const pkg of packages) {
+      const dims = getPackageDimsCm(pkg);
+      const qty = parseFloat(pkg.unitQty) || 0;
+      if (!dims || qty <= 0) continue;
+      manualEntries.push({
+        key: `m-${pkg.id}`,
+        label: `משטח/מארז ${dims.length}×${dims.width}×${dims.height} ס"מ · ${qty} יח'`,
+      });
+    }
+    const allPackagingEntries = [...packagingEntries, ...manualEntries];
+    const hasStep3Input = allPackagingEntries.length > 0 || loggerEntries.length > 0;
+    if (!hasStep3Input) return;
 
     // Rebuilds one group's rows from `entries`, reusing an existing row
     // (and whatever price the rep already typed into it) whenever its id
@@ -1315,7 +1330,14 @@ export function NewQuoteDialog({
       idPrefix: string,
       entries: { key: string; label: string }[],
     ): PricingItem[] => {
-      if (entries.length === 0) return rows;
+      if (entries.length === 0) {
+        // Step 3 has input but none for this group: drop the untouched
+        // placeholder row from DEFAULT_PRICING_ITEMS (e.g. the CoolGuard
+        // packaging row on a general-cargo pallet shipment).
+        return rows.filter(
+          (r) => !(r.group === group && DEFAULT_PRICING_ITEMS.some((d) => d.id === r.id)),
+        );
+      }
       const byId = new Map(rows.map((r) => [r.id, r] as const));
       const template =
         rows.find((r) => r.group === group) ??
@@ -1334,7 +1356,7 @@ export function NewQuoteDialog({
     };
 
     setPricingItems((rows) => {
-      let next = syncGroup(rows, "אריזה חיוונית", "pkg-", packagingEntries);
+      let next = syncGroup(rows, "אריזה חיוונית", "pkg-", allPackagingEntries);
       next = syncGroup(next, "רשם טמפרטורה", "logger-", loggerEntries);
       return next;
     });
