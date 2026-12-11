@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { getCaseDocumentLinks } from "@/lib/org-storage.functions";
+import { getOrgEmailStatus, sendCaseDocumentsEmail } from "@/lib/org-email.functions";
 import {
   Select,
   SelectContent,
@@ -77,6 +78,12 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
   });
   const chosen = docs.filter((d) => selected[d.id]);
   const [sendOpen, setSendOpen] = useState(false);
+  const statusFn = useServerFn(getOrgEmailStatus);
+  const directFn = useServerFn(sendCaseDocumentsEmail);
+  const { data: emailStatus } = useQuery({
+    queryKey: ["org-email-status"],
+    queryFn: () => statusFn(),
+  });
   const [recipients, setRecipients] = useState<Record<string, boolean>>({});
   const [newEmail, setNewEmail] = useState("");
   const [extraMessage, setExtraMessage] = useState("");
@@ -180,6 +187,35 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
       setOpen(false);
     },
     onError: (e: Error) => toast.error(e.message || "השמירה נכשלה"),
+  });
+
+  const sendDirect = useMutation({
+    mutationFn: () => {
+      const code = (caseRow as { case_code?: string } | undefined)?.case_code ?? "";
+      const text = [
+        form.brokerName ? `שלום ${form.brokerName},` : "שלום,",
+        "",
+        `מצורפים המסמכים לתיק ${code}${form.declarationNumber ? ` (רשימון ${form.declarationNumber})` : ""}:`,
+        ...chosen.map((d) => `- ${d.description ? `${d.description}: ` : ""}${d.file_name}`),
+        ...(extraMessage.trim() ? ["", extraMessage.trim()] : []),
+      ].join("\n");
+      return directFn({
+        data: {
+          docIds: chosen.map((d) => d.id),
+          to: chosenEmails,
+          subject: `מסמכים לתיק ${code}`,
+          message: text,
+        },
+      });
+    },
+    onSuccess: (r) => {
+      toast.success(`נשלח מייל עם ${r.files} קבצים אל ${r.sent} נמענים`);
+      saveFn({ data: { id: caseId, customs: form } }).then(() =>
+        qc.invalidateQueries({ queryKey: ["operations-case", caseId] }),
+      );
+      setSendOpen(false);
+    },
+    onError: (e: Error) => toast.error(e.message || "השליחה נכשלה"),
   });
 
   const set = <K extends keyof CaseCustoms>(k: K, v: CaseCustoms[K]) =>
@@ -451,6 +487,7 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
                 ביטול
               </Button>
               <Button
+                variant={emailStatus?.enabled ? "outline" : "default"}
                 className="gap-1.5"
                 disabled={chosen.length === 0 || chosenEmails.length === 0 || send.isPending}
                 onClick={() => send.mutate()}
@@ -460,8 +497,24 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
                 ) : (
                   <Send className="h-4 w-4" />
                 )}
-                פתח הודעת מייל ({chosenEmails.length})
+                פתח בתוכנת המייל
               </Button>
+              {emailStatus?.enabled && (
+                <Button
+                  className="gap-1.5"
+                  disabled={
+                    chosen.length === 0 || chosenEmails.length === 0 || sendDirect.isPending
+                  }
+                  onClick={() => sendDirect.mutate()}
+                >
+                  {sendDirect.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  שלח מהאתר עם קבצים מצורפים ({chosenEmails.length})
+                </Button>
+              )}
             </div>
           </div>
         </DialogContent>

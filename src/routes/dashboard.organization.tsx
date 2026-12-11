@@ -48,6 +48,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { AccessDenied } from "@/components/access-denied";
+import { getOrgEmailSettings, saveOrgEmailSettings, testOrgEmail } from "@/lib/org-email.functions";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -260,6 +261,7 @@ function OrganizationPage() {
           </div>
 
           <StorageSection />
+          <EmailSection />
           <ApiPartnersSection />
           <CouriersSection />
         </div>
@@ -841,6 +843,137 @@ function StorageSection() {
             ההרשאה הנדרשת למפתח: כתיבה, קריאה ומחיקה ב-Bucket. הקבצים נפתחים בקישור זמני שנוצר בשרת,
             ולכן לא נדרשת הגדרת CORS.
           </p>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// Per-organization outgoing email through Resend: lets the site send mail
+// (e.g. shipment documents to a customs broker) from the organization's own
+// verified domain.
+function EmailSection() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(getOrgEmailSettings);
+  const saveFn = useServerFn(saveOrgEmailSettings);
+  const testFn = useServerFn(testOrgEmail);
+  const { data, isLoading } = useQuery({ queryKey: ["org-email"], queryFn: () => getFn() });
+  const [f, setF] = useState({
+    enabled: false,
+    fromEmail: "",
+    fromName: "",
+    replyTo: "",
+    apiKey: "",
+  });
+  useEffect(() => {
+    if (data) {
+      setF((cur) => ({
+        ...cur,
+        enabled: data.enabled,
+        fromEmail: data.fromEmail,
+        fromName: data.fromName,
+        replyTo: data.replyTo,
+      }));
+    }
+  }, [data]);
+
+  const save = useMutation({
+    mutationFn: () => saveFn({ data: { ...f, apiKey: f.apiKey || undefined } }),
+    onSuccess: () => {
+      toast.success("הגדרות המייל נשמרו");
+      setF((cur) => ({ ...cur, apiKey: "" }));
+      qc.invalidateQueries({ queryKey: ["org-email"] });
+      qc.invalidateQueries({ queryKey: ["org-email-status"] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "השמירה נכשלה"),
+  });
+  const test = useMutation({
+    mutationFn: () => testFn(),
+    onSuccess: (r) => toast.success(`נשלח מייל בדיקה אל ${r.to}`),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "שליחת הבדיקה נכשלה"),
+  });
+  const set = (k: keyof typeof f, v: string | boolean) => setF((cur) => ({ ...cur, [k]: v }));
+
+  return (
+    <div className="rounded-lg border bg-card p-6">
+      <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        שליחת מייל מהאתר (דומיין הארגון)
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        חיבור לשירות Resend לשליחת מיילים מהאתר בשם הארגון, כולל קבצים מצורפים. כדי להתחיל: פותחים
+        חשבון ב-resend.com, מוסיפים ומאמתים את דומיין הארגון (רשומות SPF/DKIM אצל ספק ה-DNS של
+        הארגון), ויוצרים מפתח API.
+      </p>
+      {isLoading || !data ? (
+        <div className="mt-4 text-sm text-muted-foreground">טוען…</div>
+      ) : (
+        <form
+          className="mt-4 space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          {!data.encryptionKeyConfigured && (
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs">
+              לא הוגדר מפתח הצפנה בשרת (STORAGE_SECRET_KEY), ולכן אי אפשר לשמור את מפתח ה-API. יש
+              להגדיר אותו ב-Cloudflare: Settings ← Variables and secrets.
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>כתובת שולח (מדומיין מאומת)</Label>
+              <Input
+                dir="ltr"
+                type="email"
+                required
+                value={f.fromEmail}
+                onChange={(e) => set("fromEmail", e.target.value)}
+                placeholder="ops@yourcompany.co.il"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>שם השולח</Label>
+              <Input value={f.fromName} onChange={(e) => set("fromName", e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>כתובת להשבה (לא חובה)</Label>
+              <Input
+                dir="ltr"
+                type="email"
+                value={f.replyTo}
+                onChange={(e) => set("replyTo", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>מפתח API של Resend</Label>
+              <Input
+                dir="ltr"
+                type="password"
+                value={f.apiKey}
+                onChange={(e) => set("apiKey", e.target.value)}
+                placeholder={data.configured ? "•••••••• (השאירו ריק כדי לא לשנות)" : "re_..."}
+                autoComplete="new-password"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={f.enabled} onCheckedChange={(v) => set("enabled", v)} />
+            אפשר שליחת מייל מהאתר
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={save.isPending || !data.encryptionKeyConfigured}>
+              {save.isPending ? "שומר…" : "שמירה"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={test.isPending || !data.configured}
+              onClick={() => test.mutate()}
+            >
+              {test.isPending ? "שולח…" : "שלח מייל בדיקה אלי"}
+            </Button>
+          </div>
         </form>
       )}
     </div>
