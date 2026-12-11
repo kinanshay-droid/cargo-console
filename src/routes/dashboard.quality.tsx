@@ -78,15 +78,28 @@ function QualityPage() {
   );
 }
 
+function QueryState({ error }: { error: unknown }) {
+  if (!error) return <Loader2 className="mx-auto h-5 w-5 animate-spin" />;
+  return (
+    <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
+      <div className="font-semibold text-destructive">טעינת הנתונים נכשלה</div>
+      <p className="mt-1 text-muted-foreground">
+        ייתכן שמסד הנתונים עדיין לא עודכן (יש להריץ את מיגרציית אבטחת האיכות ב-Supabase). פרטים:{" "}
+        {error instanceof Error ? error.message : String(error)}
+      </p>
+    </div>
+  );
+}
+
 function useOverview() {
   const fn = useServerFn(getQaOverview);
-  return useQuery({ queryKey: ["qa-overview"], queryFn: () => fn() });
+  return useQuery({ queryKey: ["qa-overview"], queryFn: () => fn(), retry: false });
 }
 
 function OverviewTab() {
-  const { data, isLoading } = useOverview();
+  const { data, error } = useOverview();
   const [filter, setFilter] = useState<"all" | "open" | "failed">("open");
-  if (isLoading || !data) return <Loader2 className="mx-auto h-5 w-5 animate-spin" />;
+  if (!data) return <QueryState error={error} />;
 
   const rows = data.checks.filter((c) =>
     filter === "all" ? true : filter === "open" ? !c.completedAt : c.failed.length > 0,
@@ -203,7 +216,7 @@ function OverviewTab() {
 
 function InsightsTab({ isAdmin }: { isAdmin: boolean }) {
   const qc = useQueryClient();
-  const { data, isLoading } = useOverview();
+  const { data, error } = useOverview();
   const genFn = useServerFn(generateQaAiInsights);
   const statusFn = useServerFn(setQaInsightStatus);
   const gen = useMutation({
@@ -218,7 +231,7 @@ function InsightsTab({ isAdmin }: { isAdmin: boolean }) {
     mutationFn: (v: { id: string; status: "open" | "dismissed" | "done" }) => statusFn({ data: v }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["qa-overview"] }),
   });
-  if (isLoading || !data) return <Loader2 className="mx-auto h-5 w-5 animate-spin" />;
+  if (!data) return <QueryState error={error} />;
 
   return (
     <div className="space-y-6">
