@@ -226,7 +226,7 @@ async function loadDoc(supabase: SupabaseClient<Database>, id: string) {
   // RLS limits this to documents of the caller's own organization.
   const { data, error } = await supabase
     .from("case_documents")
-    .select("id, organization_id, file_path, storage")
+    .select("id, organization_id, file_path, file_name, description, storage")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -252,6 +252,37 @@ export const getCaseDocumentUrl = createServerFn({ method: "GET" })
       .createSignedUrl(doc.file_path, 600);
     if (error) throw new Error(error.message);
     return { url: signed.signedUrl };
+  });
+
+// Long-lived (7 day) download links for several documents at once, used when
+// sending a selection of a case's files to an outside party such as a customs broker.
+export const getCaseDocumentLinks = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z.object({ ids: z.array(z.string().uuid()).min(1).max(30) }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const WEEK = 7 * 24 * 3600;
+    const out: { id: string; name: string; description: string; url: string }[] = [];
+    for (const id of data.ids) {
+      const doc = await loadDoc(context.supabase, id);
+      let url: string;
+      if (doc.storage === "s3") {
+        const { getOrgS3, s3 } = await import("@/lib/org-storage.server");
+        const external = await getOrgS3(doc.organization_id);
+        if (!external) throw new Error("האחסון החיצוני של הארגון אינו פעיל כרגע");
+        url = await s3.presignGet(external.cfg, doc.file_path, WEEK);
+      } else {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { data: signed, error } = await supabaseAdmin.storage
+          .from("case-documents")
+          .createSignedUrl(doc.file_path, WEEK);
+        if (error) throw new Error(error.message);
+        url = signed.signedUrl;
+      }
+      out.push({ id, name: doc.file_name, description: doc.description ?? "", url });
+    }
+    return out;
   });
 
 export const deleteCaseDocument = createServerFn({ method: "POST" })

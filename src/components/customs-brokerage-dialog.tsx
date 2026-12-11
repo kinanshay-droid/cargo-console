@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { FileCheck2, Loader2 } from "lucide-react";
+import { Copy, FileCheck2, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { supabase } from "@/integrations/supabase/client";
+import { getCaseDocumentLinks } from "@/lib/org-storage.functions";
 import {
   Select,
   SelectContent,
@@ -51,6 +54,55 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
   const saveFn = useServerFn(saveCaseCustoms);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<CaseCustoms>(EMPTY);
+  const linksFn = useServerFn(getCaseDocumentLinks);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+
+  const { data: docs = [] } = useQuery({
+    queryKey: ["case-documents", caseId],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("case_documents")
+        .select("id, description, file_name, created_at")
+        .eq("case_id", caseId)
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    },
+  });
+  const chosen = docs.filter((d) => selected[d.id]);
+
+  const send = useMutation({
+    mutationFn: async () => {
+      const links = await linksFn({ data: { ids: chosen.map((d) => d.id) } });
+      const code = (caseRow as { case_code?: string } | undefined)?.case_code ?? "";
+      const lines = [
+        form.brokerName ? `שלום ${form.brokerName},` : "שלום,",
+        "",
+        `מצורפים המסמכים לתיק ${code}${form.declarationNumber ? ` (רשימון ${form.declarationNumber})` : ""}:`,
+        "",
+        ...links.map((l) => `${l.description ? `${l.description} - ` : ""}${l.name}\n${l.url}`),
+        "",
+        "הקישורים תקפים ל-7 ימים.",
+      ];
+      return { body: lines.join("\n"), subject: `מסמכים לתיק ${code}` };
+    },
+    onSuccess: async ({ body, subject }) => {
+      try {
+        await navigator.clipboard.writeText(body);
+      } catch {
+        /* clipboard unavailable */
+      }
+      const href = `mailto:${form.brokerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      if (href.length <= 1900) {
+        window.location.href = href;
+        toast.success("נפתחה הודעת מייל. ההודעה הועתקה גם ללוח");
+      } else {
+        toast.success("ההודעה ארוכה מדי לפתיחה אוטומטית. היא הועתקה ללוח, הדביקי אותה במייל");
+      }
+    },
+    onError: (e: Error) => toast.error(e.message || "הכנת ההודעה נכשלה"),
+  });
 
   const { data: caseRow } = useQuery({
     queryKey: ["operations-case", caseId],
@@ -189,9 +241,67 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
               />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            מסמכי מכס (רשימון, חשבונית, אישורי שחרור) אפשר לצרף בכפתור "העלאת מסמכים".
-          </p>
+          <div className="space-y-2 rounded-lg border p-3">
+            <div className="text-sm font-semibold">שליחת מסמכים לעמיל</div>
+            {docs.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                אין מסמכים בתיק. אפשר להעלות מסמכים בכפתור "העלאת מסמכים".
+              </p>
+            ) : (
+              <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                {docs.map((d) => (
+                  <label key={d.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={!!selected[d.id]}
+                      onCheckedChange={(v) => setSelected((s) => ({ ...s, [d.id]: v === true }))}
+                    />
+                    <span className="truncate">
+                      {d.description ? `${d.description} · ` : ""}
+                      {d.file_name}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                disabled={chosen.length === 0 || send.isPending}
+                onClick={() => send.mutate()}
+              >
+                {send.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                שלח לעמיל ({chosen.length})
+              </Button>
+              {docs.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="gap-1.5"
+                  onClick={() =>
+                    setSelected(
+                      chosen.length === docs.length
+                        ? {}
+                        : Object.fromEntries(docs.map((d) => [d.id, true])),
+                    )
+                  }
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {chosen.length === docs.length ? "נקה בחירה" : "בחר הכל"}
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              נפתחת הודעת מייל לכתובת העמיל עם קישורים להורדה (תקפים 7 ימים). הקבצים עצמם לא מצורפים
+              למייל.
+            </p>
+          </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>
               ביטול
