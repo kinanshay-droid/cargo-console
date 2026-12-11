@@ -34,6 +34,7 @@ import { Route as DashboardRolesRouteImport } from './routes/dashboard.roles'
 import { Route as DashboardShipmentsRouteImport } from './routes/dashboard.shipments'
 import { Route as DashboardUsersRouteImport } from './routes/dashboard.users'
 import { Route as DashboardWarehouseRouteImport } from './routes/dashboard.warehouse'
+import { Route as DashboardQualityRouteImport } from './routes/dashboard.quality'
 import { Route as PortalDashboardRouteImport } from './routes/portal_.dashboard'
 import { Route as ApiV1CasesRouteImport } from './routes/api.v1.cases'
 import { Route as DashboardCustomersIndexRouteImport } from './routes/dashboard.customers.index'
@@ -179,6 +180,11 @@ const DashboardWarehouseRoute = DashboardWarehouseRouteImport.update({
   path: '/warehouse',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardQualityRoute = DashboardQualityRouteImport.update({
+  id: '/quality',
+  path: '/quality',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const PortalDashboardRoute = PortalDashboardRouteImport.update({
   id: '/portal_/dashboard',
   path: '/portal/dashboard',
@@ -288,6 +294,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/shipments': typeof DashboardShipmentsRoute
   '/dashboard/users': typeof DashboardUsersRoute
   '/dashboard/warehouse': typeof DashboardWarehouseRoute
+  '/dashboard/quality': typeof DashboardQualityRoute
   '/portal/dashboard': typeof PortalDashboardRoute
   '/api/v1/cases': typeof ApiV1CasesRouteWithChildren
   '/dashboard/customers/$id': typeof DashboardCustomersIdRoute
@@ -330,6 +337,7 @@ export interface FileRoutesByTo {
   '/dashboard/shipments': typeof DashboardShipmentsRoute
   '/dashboard/users': typeof DashboardUsersRoute
   '/dashboard/warehouse': typeof DashboardWarehouseRoute
+  '/dashboard/quality': typeof DashboardQualityRoute
   '/portal/dashboard': typeof PortalDashboardRoute
   '/api/v1/cases': typeof ApiV1CasesRouteWithChildren
   '/dashboard/customers/$id': typeof DashboardCustomersIdRoute
@@ -374,6 +382,7 @@ export interface FileRoutesById {
   '/dashboard/shipments': typeof DashboardShipmentsRoute
   '/dashboard/users': typeof DashboardUsersRoute
   '/dashboard/warehouse': typeof DashboardWarehouseRoute
+  '/dashboard/quality': typeof DashboardQualityRoute
   '/portal_/dashboard': typeof PortalDashboardRoute
   '/api/v1/cases': typeof ApiV1CasesRouteWithChildren
   '/dashboard/customers/$id': typeof DashboardCustomersIdRoute
@@ -419,6 +428,7 @@ export interface FileRouteTypes {
     | '/dashboard/shipments'
     | '/dashboard/users'
     | '/dashboard/warehouse'
+    | '/dashboard/quality'
     | '/portal/dashboard'
     | '/api/v1/cases'
     | '/dashboard/customers/$id'
@@ -461,6 +471,7 @@ export interface FileRouteTypes {
     | '/dashboard/shipments'
     | '/dashboard/users'
     | '/dashboard/warehouse'
+    | '/dashboard/quality'
     | '/portal/dashboard'
     | '/api/v1/cases'
     | '/dashboard/customers/$id'
@@ -504,6 +515,7 @@ export interface FileRouteTypes {
     | '/dashboard/shipments'
     | '/dashboard/users'
     | '/dashboard/warehouse'
+    | '/dashboard/quality'
     | '/portal_/dashboard'
     | '/api/v1/cases'
     | '/dashboard/customers/$id'
@@ -714,6 +726,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardWarehouseRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/quality': {
+      id: '/dashboard/quality'
+      path: '/quality'
+      fullPath: '/dashboard/quality'
+      preLoaderRoute: typeof DashboardQualityRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/portal_/dashboard': {
       id: '/portal_/dashboard'
       path: '/portal/dashboard'
@@ -881,6 +900,7 @@ interface DashboardRouteChildren {
   DashboardShipmentsRoute: typeof DashboardShipmentsRoute
   DashboardUsersRoute: typeof DashboardUsersRoute
   DashboardWarehouseRoute: typeof DashboardWarehouseRoute
+  DashboardQualityRoute: typeof DashboardQualityRoute
   DashboardLeadsNewRoute: typeof DashboardLeadsNewRoute
   DashboardPickupDistributionTodayRoute: typeof DashboardPickupDistributionTodayRoute
   DashboardShipmentsIdRoute: typeof DashboardShipmentsIdRoute
@@ -907,6 +927,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardShipmentsRoute: DashboardShipmentsRoute,
   DashboardUsersRoute: DashboardUsersRoute,
   DashboardWarehouseRoute: DashboardWarehouseRoute,
+  DashboardQualityRoute: DashboardQualityRoute,
   DashboardLeadsNewRoute: DashboardLeadsNewRoute,
   DashboardPickupDistributionTodayRoute: DashboardPickupDistributionTodayRoute,
   DashboardShipmentsIdRoute: DashboardShipmentsIdRoute,

@@ -1,3 +1,4 @@
+import { QaChecklistLauncher } from "@/components/qa-checklist-dialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -184,6 +185,7 @@ function QuoteDetail() {
               <Eye className="h-4 w-4" /> הצעה ללקוח
             </Link>
           </Button>
+          <QaChecklistLauncher quoteId={id} />
           <Button type="button" variant="outline" className="gap-2" onClick={() => window.print()}>
             <FileDown className="h-4 w-4" /> ייצוא ל-PDF
           </Button>

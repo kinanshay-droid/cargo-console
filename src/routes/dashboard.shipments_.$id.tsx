@@ -94,6 +94,7 @@ import { PackagingChecklistLauncher } from "@/components/packaging-checklist-dia
 import type { ChecklistCaseSnapshot, ChecklistBox } from "@/lib/packaging-checklist";
 import { CourierTaskReportLauncher } from "@/components/courier-task-report-dialog";
 import { CaseDocumentsLauncher } from "@/components/case-documents-dialog";
+import { QaChecklistLauncher } from "@/components/qa-checklist-dialog";
 import {
   buildCourierTaskReportHtml,
   type CourierTaskReportData,
@@ -451,7 +452,8 @@ function CaseDetail() {
       queryClient.invalidateQueries({ queryKey: ["operations-case", id] });
       queryClient.invalidateQueries({ queryKey: ["operations-cases"] });
     },
-    onError: () => toast.error("עדכון הסטטוס נכשל"),
+    onError: (e: Error) =>
+      toast.error(e?.message?.startsWith("בקרת איכות") ? e.message : "עדכון הסטטוס נכשל"),
   });
 
   const assignRepMutation = useMutation({
@@ -1443,6 +1445,7 @@ function CaseDetail() {
           <div className="flex flex-wrap items-center gap-2">
             <ActionButtonGroup onSave={handleSave} saving={saving} />
             <CaseDocumentsLauncher caseId={id} />
+            <QaChecklistLauncher caseId={id} />
             {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
             {courierReportData && form.critilog.courierId && (
               <Button

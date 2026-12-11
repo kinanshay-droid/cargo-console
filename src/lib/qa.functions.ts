@@ -1,0 +1,475 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  DEFAULT_QA_TEMPLATES,
+  QA_STAGE_BY_KEY,
+  QA_STAGES,
+  blockingItems,
+  buildRuleInsights,
+  itemsFromTemplate,
+  type QaCheckItem,
+  type QaItemStatus,
+  type QaStageKey,
+  type QaStageStats,
+  type QaTemplateItem,
+} from "@/lib/qa-stages";
+
+type Ctx = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any;
+  userId: string;
+};
+
+async function getOrgId({ supabase, userId }: Ctx): Promise<string> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("organization_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.organization_id) throw new Error("User has no organization");
+  return data.organization_id as string;
+}
+
+function assertStage(stage: unknown): QaStageKey {
+  if (typeof stage !== "string" || !QA_STAGE_BY_KEY[stage]) throw new Error("שלב לא חוקי");
+  return stage as QaStageKey;
+}
+
+function cleanItems(items: unknown): QaTemplateItem[] {
+  if (!Array.isArray(items)) throw new Error("items is required");
+  const seen = new Set<string>();
+  const out: QaTemplateItem[] = [];
+  for (const raw of items) {
+    const r = raw as Partial<QaTemplateItem>;
+    const label = String(r.label ?? "")
+      .trim()
+      .slice(0, 200);
+    if (!label) continue;
+    let key = String(r.key ?? "").trim() || `i_${Math.random().toString(36).slice(2, 8)}`;
+    while (seen.has(key)) key = `${key}_${Math.random().toString(36).slice(2, 4)}`;
+    seen.add(key);
+    out.push({ key, label, required: r.required !== false });
+  }
+  if (out.length === 0) throw new Error("יש להגדיר לפחות סעיף אחד");
+  return out;
+}
+
+type TemplateRow = { stage: string; title: string; items: QaTemplateItem[] };
+
+async function loadTemplates(supabase: Ctx["supabase"]) {
+  const { data, error } = await supabase.from("qa_templates").select("stage, title, items");
+  if (error) throw error;
+  const custom = new Map<string, TemplateRow>((data ?? []).map((r: TemplateRow) => [r.stage, r]));
+  return QA_STAGES.map((s) => {
+    const c = custom.get(s.key);
+    return {
+      stage: s.key,
+      title: c?.title || DEFAULT_QA_TEMPLATES[s.key].title,
+      items: (c?.items?.length ? c.items : DEFAULT_QA_TEMPLATES[s.key].items) as QaTemplateItem[],
+      isCustom: !!c,
+    };
+  });
+}
+
+export const listQaTemplates = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => loadTemplates(context.supabase));
+
+export const saveQaTemplate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { stage: QaStageKey; title: string; items: QaTemplateItem[] }) => ({
+    stage: assertStage(input?.stage),
+    title: String(input?.title ?? "")
+      .trim()
+      .slice(0, 120),
+    items: cleanItems(input?.items),
+  }))
+  .handler(async ({ data, context }) => {
+    const organization_id = await getOrgId(context);
+    const { error } = await context.supabase.from("qa_templates").upsert(
+      {
+        organization_id,
+        stage: data.stage,
+        title: data.title,
+        items: data.items,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "organization_id,stage" },
+    );
+    if (error) throw new Error("השמירה נכשלה. רק מנהל ארגון יכול לערוך תבניות.");
+    return { ok: true };
+  });
+
+export const resetQaTemplate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { stage: QaStageKey }) => ({ stage: assertStage(input?.stage) }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.from("qa_templates").delete().eq("stage", data.stage);
+    if (error) throw new Error("האיפוס נכשל. רק מנהל ארגון יכול לערוך תבניות.");
+    return { ok: true };
+  });
+
+export const getQaSettings = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("qa_settings")
+      .select("enforce_gates")
+      .maybeSingle();
+    return { enforceGates: data ? data.enforce_gates !== false : true };
+  });
+
+export const saveQaSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { enforceGates: boolean }) => ({ enforceGates: !!input?.enforceGates }))
+  .handler(async ({ data, context }) => {
+    const organization_id = await getOrgId(context);
+    const { error } = await context.supabase.from("qa_settings").upsert({
+      organization_id,
+      enforce_gates: data.enforceGates,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error("השמירה נכשלה. רק מנהל ארגון יכול לשנות הגדרות.");
+    return { ok: true };
+  });
+
+type CheckRow = {
+  id: string;
+  case_id: string | null;
+  quote_id: string | null;
+  stage: string;
+  items: QaCheckItem[];
+  completed_at: string | null;
+  completed_by_name: string | null;
+  created_at: string;
+};
+
+type Target = { caseId?: string; quoteId?: string };
+
+function targetOf(input: Target): { column: "case_id" | "quote_id"; id: string } {
+  if (input?.caseId) return { column: "case_id", id: String(input.caseId) };
+  if (input?.quoteId) return { column: "quote_id", id: String(input.quoteId) };
+  throw new Error("caseId or quoteId is required");
+}
+
+/** Returns every applicable stage for a case/quote with its filled-in check (null if not started). */
+export const getQaForTarget = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: Target) => {
+    targetOf(input);
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const t = targetOf(data);
+    const [templates, checksRes, settings] = await Promise.all([
+      loadTemplates(context.supabase),
+      context.supabase
+        .from("qa_checks")
+        .select("id, case_id, quote_id, stage, items, completed_at, completed_by_name, created_at")
+        .eq(t.column, t.id),
+      context.supabase.from("qa_settings").select("enforce_gates").maybeSingle(),
+    ]);
+    if (checksRes.error) throw checksRes.error;
+    const checks = (checksRes.data ?? []) as CheckRow[];
+    const wanted = t.column === "case_id" ? "case" : "quote";
+    return {
+      enforceGates: settings.data ? settings.data.enforce_gates !== false : true,
+      stages: QA_STAGES.filter((s) => s.appliesTo === wanted).map((s) => ({
+        stage: s.key,
+        label: s.label,
+        description: s.description,
+        gateBefore: s.gateBefore,
+        template: templates.find((x) => x.stage === s.key)!,
+        check: checks.find((c) => c.stage === s.key) ?? null,
+      })),
+    };
+  });
+
+export const saveQaCheck = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      caseId?: string;
+      quoteId?: string;
+      stage: QaStageKey;
+      items: { key: string; status: QaItemStatus; note?: string }[];
+      complete?: boolean;
+    }) => {
+      targetOf(input);
+      assertStage(input?.stage);
+      if (!Array.isArray(input?.items)) throw new Error("items is required");
+      return input;
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const organization_id = await getOrgId(context);
+    const t = targetOf(data);
+
+    const templates = await loadTemplates(supabase);
+    const template = templates.find((x) => x.stage === data.stage)!;
+
+    const { data: existingRow, error: exErr } = await supabase
+      .from("qa_checks")
+      .select("id, items, completed_at")
+      .eq(t.column, t.id)
+      .eq("stage", data.stage)
+      .maybeSingle();
+    if (exErr) throw exErr;
+
+    // The items snapshot is created once from the template; later edits to
+    // the template do not rewrite an existing check.
+    const base: QaCheckItem[] =
+      (existingRow?.items as QaCheckItem[] | undefined) ?? itemsFromTemplate(template.items);
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", userId)
+      .maybeSingle();
+    const who = (profile?.full_name as string | undefined) || "";
+    const now = new Date().toISOString();
+    const incoming = new Map(data.items.map((i) => [i.key, i]));
+    const merged: QaCheckItem[] = base.map((b) => {
+      const n = incoming.get(b.key);
+      if (!n) return b;
+      const status: QaItemStatus = ["unset", "ok", "not_ok", "na"].includes(n.status)
+        ? n.status
+        : "unset";
+      const note = (n.note ?? "").toString().slice(0, 500);
+      const changed = status !== b.status || note !== (b.note ?? "");
+      return { ...b, status, note, at: changed ? now : b.at, by: changed ? who : b.by };
+    });
+
+    let completed_at: string | null = null;
+    let completed_by: string | null = null;
+    let completed_by_name: string | null = null;
+    if (data.complete) {
+      const open = blockingItems(merged);
+      if (open.length > 0) {
+        throw new Error(
+          `לא ניתן להשלים: ${open.length} סעיפי חובה עדיין פתוחים או מסומנים כלא תקינים.`,
+        );
+      }
+      completed_at = now;
+      completed_by = userId;
+      completed_by_name = who;
+    }
+
+    const row = {
+      organization_id,
+      [t.column]: t.id,
+      stage: data.stage,
+      items: merged,
+      completed_at,
+      completed_by,
+      completed_by_name,
+      updated_at: now,
+    };
+    if (existingRow) {
+      const { error } = await supabase
+        .from("qa_checks")
+        .update(row as never)
+        .eq("id", existingRow.id);
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.from("qa_checks").insert(row as never);
+      if (error) throw error;
+    }
+    return { ok: true, completed: !!completed_at };
+  });
+
+/** Reopens a completed checklist (e.g. after a correction). */
+export const reopenQaCheck = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: Target & { stage: QaStageKey }) => {
+    targetOf(input);
+    assertStage(input?.stage);
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const t = targetOf(data);
+    const { error } = await context.supabase
+      .from("qa_checks")
+      .update({
+        completed_at: null,
+        completed_by: null,
+        completed_by_name: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq(t.column, t.id)
+      .eq("stage", data.stage);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+const DAY = 86400000;
+
+function computeStats(rows: CheckRow[]): QaStageStats[] {
+  return QA_STAGES.map((s) => {
+    const list = rows.filter((r) => r.stage === s.key);
+    const done = list.filter((r) => r.completed_at);
+    const hours = done.map(
+      (r) => (new Date(r.completed_at!).getTime() - new Date(r.created_at).getTime()) / 3600000,
+    );
+    const failed = new Map<string, number>();
+    const okCount = new Map<string, { ok: number; total: number; na: number }>();
+    for (const r of list) {
+      for (const i of r.items ?? []) {
+        if (i.status === "not_ok") failed.set(i.label, (failed.get(i.label) ?? 0) + 1);
+        if (i.status !== "unset") {
+          const c = okCount.get(i.label) ?? { ok: 0, total: 0, na: 0 };
+          c.total += 1;
+          if (i.status === "ok") c.ok += 1;
+          if (i.status === "na") c.na += 1;
+          okCount.set(i.label, c);
+        }
+      }
+    }
+    return {
+      stage: s.key,
+      total: list.length,
+      completed: done.length,
+      avgHoursToComplete: hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : null,
+      openOver48h: list.filter(
+        (r) => !r.completed_at && Date.now() - new Date(r.created_at).getTime() > 2 * DAY,
+      ).length,
+      failedItems: [...failed.entries()]
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5),
+      alwaysOkItems: [...okCount.entries()]
+        .filter(([, c]) => c.total >= 10 && c.ok === c.total)
+        .map(([label, c]) => ({ label, samples: c.total })),
+      naHeavyItems: [...okCount.entries()]
+        .filter(([, c]) => c.total >= 8 && c.na / c.total >= 0.5)
+        .map(([label, c]) => ({ label, rate: c.na / c.total })),
+    };
+  });
+}
+
+async function loadRecentChecks(supabase: Ctx["supabase"]): Promise<CheckRow[]> {
+  const since = new Date(Date.now() - 180 * DAY).toISOString();
+  const { data, error } = await supabase
+    .from("qa_checks")
+    .select("id, case_id, quote_id, stage, items, completed_at, completed_by_name, created_at")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(2000);
+  if (error) throw error;
+  return (data ?? []) as CheckRow[];
+}
+
+export const getQaOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const rows = await loadRecentChecks(context.supabase);
+    const stats = computeStats(rows);
+
+    const caseIds = [...new Set(rows.map((r) => r.case_id).filter((x): x is string => !!x))].slice(
+      0,
+      300,
+    );
+    const quoteIds = [
+      ...new Set(rows.map((r) => r.quote_id).filter((x): x is string => !!x)),
+    ].slice(0, 300);
+    const [casesRes, quotesRes, insightsRes] = await Promise.all([
+      caseIds.length
+        ? context.supabase.from("operations_cases").select("id, case_code").in("id", caseIds)
+        : Promise.resolve({ data: [] as { id: string; case_code: string }[] }),
+      quoteIds.length
+        ? context.supabase.from("quotes").select("id, quote_code").in("id", quoteIds)
+        : Promise.resolve({ data: [] as { id: string; quote_code: string }[] }),
+      context.supabase
+        .from("qa_insights")
+        .select("id, source, severity, title, body, status, created_at")
+        .eq("status", "open")
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
+    const caseCode = new Map<string, string>(
+      (casesRes.data ?? []).map((c: { id: string; case_code: string }) => [c.id, c.case_code]),
+    );
+    const quoteCode = new Map<string, string>(
+      (quotesRes.data ?? []).map((c: { id: string; quote_code: string }) => [c.id, c.quote_code]),
+    );
+
+    const checks = rows.map((r) => {
+      const failed = (r.items ?? []).filter((i) => i.status === "not_ok");
+      const answered = (r.items ?? []).filter((i) => i.status !== "unset").length;
+      return {
+        id: r.id,
+        stage: r.stage,
+        caseId: r.case_id,
+        quoteId: r.quote_id,
+        code: r.case_id ? (caseCode.get(r.case_id) ?? "") : (quoteCode.get(r.quote_id ?? "") ?? ""),
+        completedAt: r.completed_at,
+        completedBy: r.completed_by_name,
+        createdAt: r.created_at,
+        total: (r.items ?? []).length,
+        answered,
+        failed: failed.map((i) => ({ label: i.label, note: i.note ?? "" })),
+        openRequired: blockingItems(r.items ?? []).length,
+      };
+    });
+
+    return {
+      stats,
+      ruleInsights: buildRuleInsights(stats),
+      savedInsights: (insightsRes.data ?? []) as {
+        id: string;
+        source: string;
+        severity: string;
+        title: string;
+        body: string;
+        status: string;
+        created_at: string;
+      }[],
+      checks: checks.slice(0, 200),
+    };
+  });
+
+export const generateQaAiInsights = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const organization_id = await getOrgId(context);
+    const rows = await loadRecentChecks(context.supabase);
+    const stats = computeStats(rows).map((s) => ({
+      ...s,
+      stage: QA_STAGE_BY_KEY[s.stage]?.label ?? s.stage,
+    }));
+    if (rows.length < 3) {
+      throw new Error("אין עדיין מספיק נתונים. יש למלא לפחות כמה צ'קליסטים לפני הפקת הצעות.");
+    }
+    const { requestQaSuggestions } = await import("@/lib/qa-ai.server");
+    const suggestions = await requestQaSuggestions(stats);
+    if (suggestions.length) {
+      const { error } = await context.supabase.from("qa_insights").insert(
+        suggestions.map((s) => ({
+          organization_id,
+          source: "ai",
+          severity: s.severity,
+          title: s.title,
+          body: s.body,
+        })),
+      );
+      if (error) throw error;
+    }
+    return { count: suggestions.length };
+  });
+
+export const setQaInsightStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { id: string; status: "open" | "dismissed" | "done" }) => {
+    if (!input?.id) throw new Error("id is required");
+    if (!["open", "dismissed", "done"].includes(input.status)) throw new Error("invalid status");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("qa_insights")
+      .update({ status: data.status })
+      .eq("id", data.id);
+    if (error) throw error;
+    return { ok: true };
+  });

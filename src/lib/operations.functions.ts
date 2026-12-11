@@ -337,6 +337,12 @@ export const updateCasePipelineStatus = createServerFn({ method: "POST" })
       existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload)
         ? (existing.payload as Record<string, unknown>)
         : {};
+    // Quality gate: block crossing a stage whose QA checklist is incomplete.
+    {
+      const { assertQaGate } = await import("@/lib/qa-gate");
+      const fromStatus = (payload.pipelineStatus as CasePipelineStatus | undefined) ?? "new";
+      await assertQaGate(supabase, data.id, CASE_PIPELINE_STATUS_ORDER, fromStatus, data.status);
+    }
     // `extra` lets callers piggyback a small payload patch onto the same
     // read-modify-write (e.g. a scheduled pickup date set together with the
     // "ready for pickup" transition), avoiding a second round trip that

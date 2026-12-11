@@ -16,6 +16,7 @@ import {
   ArrowLeftRight,
   Package,
   Inbox,
+  ClipboardCheck,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -80,6 +81,12 @@ const NAV_SECTIONS = [
         icon: Package,
         adminOnly: false,
         permissionKey: "warehouse" as CustomRolePermissionKey,
+      },
+      {
+        to: "/dashboard/quality",
+        labelKey: "nav.quality" as TranslationKey,
+        icon: ClipboardCheck,
+        adminOnly: false,
       },
       {
         to: "/dashboard/account",

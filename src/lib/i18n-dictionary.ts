@@ -26,6 +26,7 @@ export const DICTIONARY = {
   "nav.pickupDistribution": { he: "איסוף/הפצה", en: "Pickup / Distribution" },
   "nav.account": { he: "חשבון", en: "Account" },
   "nav.warehouse": { he: "מחסן", en: "Warehouse" },
+  "nav.quality": { he: "אבטחת איכות", en: "Quality Assurance" },
   "nav.users": { he: "משתמשים", en: "Users" },
   "nav.roles": { he: "תפקידים", en: "Roles" },
   "nav.organization": { he: "ארגון", en: "Organization" },
