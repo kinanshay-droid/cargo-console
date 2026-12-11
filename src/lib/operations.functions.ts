@@ -645,3 +645,66 @@ export const assignCaseRep = createServerFn({ method: "POST" })
     if (error) throw error;
     return row;
   });
+
+// Customs-brokerage details for a case, stored in payload.customs (same
+// migration-free read-modify-write pattern as saveCaseChecklist).
+export type CaseCustoms = {
+  brokerName: string;
+  brokerPhone: string;
+  brokerEmail: string;
+  declarationNumber: string;
+  status: "not_started" | "docs_sent" | "in_process" | "released";
+  dutyAmount: string;
+  vatAmount: string;
+  currency: string;
+  clearanceDate: string;
+  notes: string;
+};
+
+export const saveCaseCustoms = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { id: string; customs: CaseCustoms }) => {
+    if (!input?.id || typeof input.id !== "string") throw new Error("id is required");
+    if (!input?.customs || typeof input.customs !== "object") throw new Error("customs is required");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: existing, error: getErr } = await supabase
+      .from("operations_cases")
+      .select("payload")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (getErr) throw getErr;
+    if (!existing) throw new Error("Case not found");
+    const payload =
+      existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload)
+        ? (existing.payload as Record<string, unknown>)
+        : {};
+    const c = data.customs;
+    const clean = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+    const nextPayload = {
+      ...payload,
+      customs: {
+        brokerName: clean(c.brokerName, 120),
+        brokerPhone: clean(c.brokerPhone, 40),
+        brokerEmail: clean(c.brokerEmail, 120),
+        declarationNumber: clean(c.declarationNumber, 60),
+        status: ["not_started", "docs_sent", "in_process", "released"].includes(c.status) ? c.status : "not_started",
+        dutyAmount: clean(c.dutyAmount, 20),
+        vatAmount: clean(c.vatAmount, 20),
+        currency: clean(c.currency, 5) || "ILS",
+        clearanceDate: clean(c.clearanceDate, 20),
+        notes: clean(c.notes, 2000),
+        savedAt: new Date().toISOString(),
+      },
+    };
+    const { data: row, error } = await supabase
+      .from("operations_cases")
+      .update({ payload: nextPayload as never })
+      .eq("id", data.id)
+      .select("id, payload")
+      .single();
+    if (error) throw error;
+    return row;
+  });

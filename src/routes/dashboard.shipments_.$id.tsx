@@ -95,6 +95,7 @@ import type { ChecklistCaseSnapshot, ChecklistBox } from "@/lib/packaging-checkl
 import { CourierTaskReportLauncher } from "@/components/courier-task-report-dialog";
 import { CaseDocumentsLauncher } from "@/components/case-documents-dialog";
 import { QaChecklistLauncher } from "@/components/qa-checklist-dialog";
+import { CustomsBrokerageLauncher } from "@/components/customs-brokerage-dialog";
 import {
   buildCourierTaskReportHtml,
   type CourierTaskReportData,
@@ -1446,6 +1447,7 @@ function CaseDetail() {
             <ActionButtonGroup onSave={handleSave} saving={saving} />
             <CaseDocumentsLauncher caseId={id} />
             <QaChecklistLauncher caseId={id} />
+            <CustomsBrokerageLauncher caseId={id} />
             {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
             {courierReportData && form.critilog.courierId && (
               <Button
