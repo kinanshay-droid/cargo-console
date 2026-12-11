@@ -17,6 +17,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   createQaCapa,
   generateQaAiInsights,
+  getQaFileTracking,
   getQaOverview,
   getQaSettings,
   listQaCapa,
@@ -55,14 +56,18 @@ function QualityPage() {
         description="צ'קליסטים לכל שלב, בקרה על התקדמות המשלוחים והצעות ליעול התהליך."
         icon={ClipboardCheck}
       />
-      <Tabs defaultValue="overview" dir="rtl">
+      <Tabs defaultValue="files" dir="rtl">
         <TabsList>
+          <TabsTrigger value="files">מעקב תיקים</TabsTrigger>
           <TabsTrigger value="overview">סקירה</TabsTrigger>
           <TabsTrigger value="capa">ליקויים ו-CAPA</TabsTrigger>
           <TabsTrigger value="insights">תובנות והצעות</TabsTrigger>
           {isAdmin && <TabsTrigger value="templates">תבניות</TabsTrigger>}
           {isAdmin && <TabsTrigger value="settings">הגדרות</TabsTrigger>}
         </TabsList>
+        <TabsContent value="files" className="mt-4">
+          <FilesTab />
+        </TabsContent>
         <TabsContent value="overview" className="mt-4">
           <OverviewTab />
         </TabsContent>
@@ -859,6 +864,211 @@ function CapaTab() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+const KIND_LABEL = { customer: "לקוח", quote: "הצעה", case: "תיק משלוח" } as const;
+
+function ScoreBar({ value, label }: { value: number | null; label?: string }) {
+  if (value === null) return <span className="text-muted-foreground">—</span>;
+  const tone = value >= 80 ? "bg-success" : value >= 50 ? "bg-warning" : "bg-destructive";
+  return (
+    <div className="flex items-center gap-2" title={label}>
+      <div className="h-2 w-20 overflow-hidden rounded bg-muted">
+        <div className={cn("h-full", tone)} style={{ width: `${value}%` }} />
+      </div>
+      <span className="w-9 text-xs">{value}%</span>
+    </div>
+  );
+}
+
+function FilesTab() {
+  const fn = useServerFn(getQaFileTracking);
+  const { data, error } = useQuery({
+    queryKey: ["qa-files"],
+    queryFn: () => fn(),
+    retry: false,
+  });
+  const [kind, setKind] = useState<"all" | "customer" | "quote" | "case">("all");
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+  if (!data) return <QueryState error={error} />;
+
+  const files = data.files.filter(
+    (f) => (kind === "all" || f.kind === kind) && (!onlyIncomplete || f.overall < 100),
+  );
+  const count = (k: "customer" | "quote" | "case") => data.files.filter((f) => f.kind === k).length;
+  const avg = (k: "customer" | "quote" | "case") => {
+    const l = data.files.filter((f) => f.kind === k);
+    return l.length ? Math.round(l.reduce((a, f) => a + f.dataScore, 0) / l.length) : null;
+  };
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">
+        כל לקוח, הצעת מחיר ותיק משלוח שנפתחו מ-{new Date(data.since).toLocaleDateString("he-IL")}{" "}
+        ואילך מופיעים כאן, עם אחוז המילוי של הנתונים, בקרת האיכות וההתקדמות.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {(["customer", "quote", "case"] as const).map((k) => (
+          <div key={k} className="rounded-xl border p-4">
+            <div className="text-xs text-muted-foreground">
+              {k === "customer" ? "כרטיסי לקוח" : k === "quote" ? "הצעות מחיר" : "תיקי משלוח"}
+            </div>
+            <div className="mt-1 flex items-end justify-between">
+              <div className="text-3xl font-bold">{count(k)}</div>
+              <div className="text-xs text-muted-foreground">
+                מילוי ממוצע: {avg(k) === null ? "—" : `${avg(k)}%`}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {data.insights.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-semibold">מה כדאי לשפר באתר ובתהליך</h2>
+          <div className="space-y-2">
+            {data.insights.map((i, idx) => (
+              <InsightCard key={idx} severity={i.severity} title={i.title} body={i.body} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">תיקים</h2>
+          {(["all", "customer", "quote", "case"] as const).map((k) => (
+            <Button
+              key={k}
+              size="sm"
+              variant={kind === k ? "default" : "outline"}
+              onClick={() => setKind(k)}
+            >
+              {k === "all" ? "הכל" : KIND_LABEL[k]}
+            </Button>
+          ))}
+          <label className="ms-2 flex items-center gap-1.5 text-xs">
+            <Checkbox
+              checked={onlyIncomplete}
+              onCheckedChange={(v) => setOnlyIncomplete(v === true)}
+            />
+            רק לא מלאים
+          </label>
+        </div>
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50">
+              <tr>
+                <th className="p-2 text-start">סוג</th>
+                <th className="p-2 text-start">קוד</th>
+                <th className="p-2 text-start">לקוח / שם</th>
+                <th className="p-2 text-start">מילוי נתונים</th>
+                <th className="p-2 text-start">בקרת איכות</th>
+                <th className="p-2 text-start">התקדמות</th>
+                <th className="p-2 text-start">כללי</th>
+                <th className="p-2 text-start">חסר</th>
+              </tr>
+            </thead>
+            <tbody>
+              {files.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="p-6 text-center text-muted-foreground">
+                    עדיין אין תיקים להצגה. תיק, הצעה או לקוח חדשים יופיעו כאן אוטומטית.
+                  </td>
+                </tr>
+              )}
+              {files.map((f) => (
+                <tr key={`${f.kind}-${f.id}`} className="border-t align-top">
+                  <td className="p-2">
+                    <Badge variant="secondary">{KIND_LABEL[f.kind]}</Badge>
+                  </td>
+                  <td className="p-2">
+                    {f.kind === "customer" ? (
+                      <Link
+                        to="/dashboard/customers/$id"
+                        params={{ id: f.id }}
+                        className="text-primary underline"
+                      >
+                        {f.code || "פתח"}
+                      </Link>
+                    ) : f.kind === "quote" ? (
+                      <Link
+                        to="/dashboard/quotes/$id"
+                        params={{ id: f.id }}
+                        className="text-primary underline"
+                      >
+                        {f.code || "פתח"}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/dashboard/shipments/$id"
+                        params={{ id: f.id }}
+                        className="text-primary underline"
+                      >
+                        {f.code || "פתח"}
+                      </Link>
+                    )}
+                  </td>
+                  <td className="p-2">{f.name || "—"}</td>
+                  <td className="p-2">
+                    <ScoreBar value={f.dataScore} />
+                  </td>
+                  <td className="p-2">
+                    {f.qaTotal ? (
+                      <ScoreBar
+                        value={Math.round((f.qaDone / f.qaTotal) * 100)}
+                        label={`${f.qaDone}/${f.qaTotal} שלבים`}
+                      />
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="p-2">
+                    <ScoreBar value={f.progress} />
+                  </td>
+                  <td className="p-2 font-semibold">{f.overall}%</td>
+                  <td className="max-w-[18rem] p-2 text-xs text-muted-foreground">
+                    {f.missing.length === 0
+                      ? "הכל מלא"
+                      : f.missing
+                          .slice(0, 4)
+                          .map((m) => m.label)
+                          .join(", ") + (f.missing.length > 4 ? ` +${f.missing.length - 4}` : "")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {data.gaps.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-semibold">שדות שנשארים ריקים הכי הרבה</h2>
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <tbody>
+                {data.gaps.slice(0, 15).map((g) => (
+                  <tr key={`${g.kind}-${g.key}`} className="border-t first:border-t-0">
+                    <td className="p-2">
+                      <Badge variant="secondary">{KIND_LABEL[g.kind]}</Badge>
+                    </td>
+                    <td className="p-2">{g.label}</td>
+                    <td className="p-2">
+                      <ScoreBar value={Math.round((g.count / g.total) * 100)} />
+                    </td>
+                    <td className="p-2 text-xs text-muted-foreground">
+                      ריק ב-{g.count} מתוך {g.total}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

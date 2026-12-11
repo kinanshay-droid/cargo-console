@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { CASE_PIPELINE_STATUS_ORDER } from "@/lib/operations.functions";
+import { QA_TRACK_FROM, fieldGaps, scoreFile, type FileKind } from "@/lib/qa-completeness";
 import {
   DEFAULT_QA_TEMPLATES,
   QA_STAGE_BY_KEY,
@@ -463,11 +465,35 @@ export const generateQaAiInsights = createServerFn({ method: "POST" })
       ...s,
       stage: QA_STAGE_BY_KEY[s.stage]?.label ?? s.stage,
     }));
-    if (rows.length < 3) {
+    const { requestQaSuggestions } = await import("@/lib/qa-ai.server");
+    let fileGaps: unknown = [];
+    try {
+      const files = await loadTrackedFiles(context.supabase);
+      const g = fieldGaps(files);
+      fileGaps = {
+        filesTracked: files.length,
+        avgCompleteness: files.length
+          ? Math.round(files.reduce((a, f) => a + f.dataScore, 0) / files.length)
+          : null,
+        mostMissingFields: g.gaps.slice(0, 12).map((x) => ({
+          type: x.kind,
+          field: x.label,
+          missingIn: `${x.count}/${x.total}`,
+        })),
+      };
+    } catch {
+      /* file tracking is optional input */
+    }
+    if (rows.length < 3 && (fileGaps as { filesTracked?: number }).filesTracked === undefined) {
       throw new Error("אין עדיין מספיק נתונים. יש למלא לפחות כמה צ'קליסטים לפני הפקת הצעות.");
     }
-    const { requestQaSuggestions } = await import("@/lib/qa-ai.server");
-    const suggestions = await requestQaSuggestions(stats);
+    if (rows.length < 3 && ((fileGaps as { filesTracked?: number }).filesTracked ?? 0) < 3) {
+      throw new Error("אין עדיין מספיק נתונים. יש לפתוח לפחות כמה תיקים או הצעות לפני הפקת הצעות.");
+    }
+    const suggestions = await requestQaSuggestions({
+      checklistStats: stats,
+      fileCompleteness: fileGaps,
+    });
     if (suggestions.length) {
       const { error } = await context.supabase.from("qa_insights").insert(
         suggestions.map((s) => ({
@@ -616,4 +642,142 @@ export const updateQaCapa = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw error;
     return { ok: true };
+  });
+
+type TrackedFile = {
+  kind: FileKind;
+  id: string;
+  code: string;
+  name: string;
+  createdAt: string;
+  dataScore: number;
+  missing: { key: string; label: string }[];
+  qaDone: number;
+  qaTotal: number;
+  progress: number | null;
+  overall: number;
+};
+
+async function loadTrackedFiles(supabase: Ctx["supabase"]): Promise<TrackedFile[]> {
+  const [cust, quotes, cases] = await Promise.all([
+    supabase
+      .from("customers")
+      .select("*")
+      .gte("created_at", QA_TRACK_FROM)
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase
+      .from("quotes")
+      .select("*")
+      .gte("created_at", QA_TRACK_FROM)
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase
+      .from("operations_cases")
+      .select("*")
+      .gte("created_at", QA_TRACK_FROM)
+      .order("created_at", { ascending: false })
+      .limit(300),
+  ]);
+  for (const r of [cust, quotes, cases]) if (r.error) throw r.error;
+
+  const caseIds = (cases.data ?? []).map((c: { id: string }) => c.id);
+  const quoteIds = (quotes.data ?? []).map((c: { id: string }) => c.id);
+  const [docs, checks] = await Promise.all([
+    caseIds.length
+      ? supabase.from("case_documents").select("case_id").in("case_id", caseIds)
+      : Promise.resolve({ data: [] }),
+    caseIds.length || quoteIds.length
+      ? supabase
+          .from("qa_checks")
+          .select("case_id, quote_id, stage, completed_at")
+          .or(
+            [
+              caseIds.length ? `case_id.in.(${caseIds.join(",")})` : "",
+              quoteIds.length ? `quote_id.in.(${quoteIds.join(",")})` : "",
+            ]
+              .filter(Boolean)
+              .join(","),
+          )
+      : Promise.resolve({ data: [] }),
+  ]);
+  const docSet = new Set<string>((docs.data ?? []).map((d: { case_id: string }) => d.case_id));
+  const qaRows = (checks.data ?? []) as {
+    case_id: string | null;
+    quote_id: string | null;
+    completed_at: string | null;
+  }[];
+
+  const caseStages = QA_STAGES.filter((s) => s.appliesTo === "case").length;
+  const flow = CASE_PIPELINE_STATUS_ORDER.filter((x) => x !== "cancelled");
+  const out: TrackedFile[] = [];
+
+  for (const r of cust.data ?? []) {
+    const sc = scoreFile("customer", r);
+    out.push({
+      kind: "customer",
+      id: r.id,
+      code: r.customer_code ?? "",
+      name: r.company_name ?? "",
+      createdAt: r.created_at,
+      dataScore: sc.score,
+      missing: sc.missing,
+      qaDone: 0,
+      qaTotal: 0,
+      progress: null,
+      overall: sc.score,
+    });
+  }
+  for (const r of quotes.data ?? []) {
+    const sc = scoreFile("quote", r);
+    const mine = qaRows.filter((q) => q.quote_id === r.id);
+    const qaDone = mine.filter((q) => q.completed_at).length;
+    out.push({
+      kind: "quote",
+      id: r.id,
+      code: r.quote_code ?? "",
+      name: r.customer_name ?? "",
+      createdAt: r.created_at,
+      dataScore: sc.score,
+      missing: sc.missing,
+      qaDone,
+      qaTotal: 1,
+      progress: null,
+      overall: Math.round((sc.score + (qaDone / 1) * 100) / 2),
+    });
+  }
+  for (const r of cases.data ?? []) {
+    const sc = scoreFile("case", r, { hasDocuments: docSet.has(r.id) });
+    const mine = qaRows.filter((q) => q.case_id === r.id);
+    const qaDone = mine.filter((q) => q.completed_at).length;
+    const ps = (obj(r.payload).pipelineStatus as string | undefined) ?? "new";
+    const idx = Math.max(0, flow.indexOf(ps as never));
+    const progress = Math.round((idx / (flow.length - 1)) * 100);
+    out.push({
+      kind: "case",
+      id: r.id,
+      code: r.case_code ?? "",
+      name: r.customer_name ?? "",
+      createdAt: r.created_at,
+      dataScore: sc.score,
+      missing: sc.missing,
+      qaDone,
+      qaTotal: caseStages,
+      progress,
+      overall: Math.round((sc.score + (qaDone / caseStages) * 100) / 2),
+    });
+  }
+  return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function obj(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+export const getQaFileTracking = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const files = await loadTrackedFiles(context.supabase);
+    const { gaps, insights } = fieldGaps(files);
+    return { since: QA_TRACK_FROM, files, gaps: gaps.slice(0, 40), insights };
   });
