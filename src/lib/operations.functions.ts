@@ -659,6 +659,7 @@ export type CaseCustoms = {
   currency: string;
   clearanceDate: string;
   notes: string;
+  extraEmails?: string[];
 };
 
 export const saveCaseCustoms = createServerFn({ method: "POST" })
@@ -696,6 +697,12 @@ export const saveCaseCustoms = createServerFn({ method: "POST" })
         currency: clean(c.currency, 5) || "ILS",
         clearanceDate: clean(c.clearanceDate, 20),
         notes: clean(c.notes, 2000),
+        extraEmails: Array.isArray(c.extraEmails)
+          ? c.extraEmails
+              .map((e) => clean(e, 120).toLowerCase())
+              .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+              .slice(0, 20)
+          : [],
         savedAt: new Date().toISOString(),
       },
     };
