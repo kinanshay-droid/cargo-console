@@ -326,13 +326,9 @@ export function CustomsBrokerageLauncher({ caseId }: { caseId: string }) {
                 size="sm"
                 className="gap-1.5"
                 disabled={chosen.length === 0}
-                onClick={() => send.mutate()}
+                onClick={openSend}
               >
-                {send.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
+                <Send className="h-4 w-4" />
                 שלח לעמיל ({chosen.length})
               </Button>
               {docs.length > 0 && (
