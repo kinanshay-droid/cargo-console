@@ -7,20 +7,25 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import {
+  createQaCapa,
   generateQaAiInsights,
   getQaOverview,
   getQaSettings,
+  listQaCapa,
   listQaTemplates,
   resetQaTemplate,
   saveQaSettings,
   saveQaTemplate,
   setQaInsightStatus,
+  updateQaCapa,
 } from "@/lib/qa.functions";
 import { QA_STAGE_BY_KEY, QA_STAGES, type QaStageKey, type QaTemplateItem } from "@/lib/qa-stages";
 import { cn } from "@/lib/utils";
@@ -53,12 +58,16 @@ function QualityPage() {
       <Tabs defaultValue="overview" dir="rtl">
         <TabsList>
           <TabsTrigger value="overview">סקירה</TabsTrigger>
+          <TabsTrigger value="capa">ליקויים ו-CAPA</TabsTrigger>
           <TabsTrigger value="insights">תובנות והצעות</TabsTrigger>
           {isAdmin && <TabsTrigger value="templates">תבניות</TabsTrigger>}
           {isAdmin && <TabsTrigger value="settings">הגדרות</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="mt-4">
           <OverviewTab />
+        </TabsContent>
+        <TabsContent value="capa" className="mt-4">
+          <CapaTab />
         </TabsContent>
         <TabsContent value="insights" className="mt-4">
           <InsightsTab isAdmin={isAdmin} />
@@ -99,6 +108,7 @@ function useOverview() {
 function OverviewTab() {
   const { data, error } = useOverview();
   const [filter, setFilter] = useState<"all" | "open" | "failed">("open");
+  const [capaFor, setCapaFor] = useState<CapaSeed | null>(null);
   if (!data) return <QueryState error={error} />;
 
   const rows = data.checks.filter((c) =>
@@ -106,14 +116,21 @@ function OverviewTab() {
   );
   return (
     <div className="space-y-6">
+      <KpiStrip data={data} />
+      <TrendChart trend={data.trend} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {data.stats.map((s) => {
           const rate = s.total ? Math.round((s.completed / s.total) * 100) : 0;
           return (
             <div key={s.stage} className="rounded-xl border p-4">
-              <div className="mb-1 font-semibold">{QA_STAGE_BY_KEY[s.stage].label}</div>
-              <div className="text-2xl font-bold">{s.total ? `${rate}%` : "—"}</div>
-              <div className="text-xs text-muted-foreground">
+              <div className="mb-1 flex items-center justify-between font-semibold">
+                {QA_STAGE_BY_KEY[s.stage].label}
+                <span className="text-lg">{s.total ? `${rate}%` : "—"}</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded bg-muted">
+                <div className="h-full bg-primary" style={{ width: `${rate}%` }} />
+              </div>
+              <div className="mt-2 text-xs text-muted-foreground">
                 {s.completed} הושלמו מתוך {s.total}
                 {s.avgHoursToComplete !== null &&
                   ` · ממוצע ${s.avgHoursToComplete.toFixed(1)} שעות`}
@@ -192,9 +209,33 @@ function OverviewTab() {
                     {c.failed.length === 0 ? (
                       "—"
                     ) : (
-                      <span className="text-destructive">
-                        {c.failed.map((f) => f.label + (f.note ? ` (${f.note})` : "")).join(", ")}
-                      </span>
+                      <div className="space-y-1">
+                        {c.failed.map((f) => (
+                          <div key={f.key} className="flex items-center gap-2 text-destructive">
+                            <span>
+                              {f.label}
+                              {f.note ? ` (${f.note})` : ""}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-xs"
+                              onClick={() =>
+                                setCapaFor({
+                                  caseId: c.caseId,
+                                  quoteId: c.quoteId,
+                                  checkId: c.id,
+                                  stage: c.stage,
+                                  itemLabel: f.label,
+                                  description: f.note,
+                                })
+                              }
+                            >
+                              פתח CAPA
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </td>
                   <td className="p-2">
@@ -210,6 +251,7 @@ function OverviewTab() {
           </table>
         </div>
       </div>
+      <CapaDialog seed={capaFor} onClose={() => setCapaFor(null)} />
     </div>
   );
 }
@@ -506,6 +548,317 @@ function SettingsTab() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+type CapaSeed = {
+  caseId?: string | null;
+  quoteId?: string | null;
+  checkId?: string | null;
+  stage?: string | null;
+  itemLabel?: string;
+  description?: string;
+};
+
+function KpiStrip({ data }: { data: NonNullable<ReturnType<typeof useOverview>["data"]> }) {
+  const total = data.stats.reduce((a, s) => a + s.total, 0);
+  const done = data.stats.reduce((a, s) => a + s.completed, 0);
+  const open = total - done;
+  const withDev = data.checks.filter((c) => c.failed.length > 0).length;
+  const hrs = data.stats.filter((s) => s.avgHoursToComplete !== null);
+  const avg = hrs.length
+    ? hrs.reduce((a, s) => a + (s.avgHoursToComplete ?? 0), 0) / hrs.length
+    : null;
+  const overdue48 = data.stats.reduce((a, s) => a + s.openOver48h, 0);
+  const cards: { label: string; value: string; hint: string; warn?: boolean }[] = [
+    {
+      label: "שיעור השלמה",
+      value: total ? `${Math.round((done / total) * 100)}%` : "—",
+      hint: `${done} מתוך ${total} צ'קליסטים`,
+    },
+    {
+      label: "זמן השלמה ממוצע",
+      value: avg === null ? "—" : `${avg.toFixed(1)} ש'`,
+      hint: "מפתיחת הצ'קליסט ועד השלמתו",
+    },
+    {
+      label: "פתוחים כעת",
+      value: String(open),
+      hint: `${overdue48} מעל 48 שעות`,
+      warn: overdue48 > 0,
+    },
+    {
+      label: "עם ליקויים",
+      value: String(withDev),
+      hint: "צ'קליסטים עם סעיף לא תקין",
+      warn: withDev > 0,
+    },
+    {
+      label: "פעולות CAPA פתוחות",
+      value: String(data.capa.open),
+      hint: `${data.capa.overdue} באיחור`,
+      warn: data.capa.overdue > 0,
+    },
+  ];
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {cards.map((c) => (
+        <div key={c.label} className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">{c.label}</div>
+          <div className={cn("mt-1 text-3xl font-bold", c.warn && "text-destructive")}>
+            {c.value}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">{c.hint}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TrendChart({
+  trend,
+}: {
+  trend: { weekStart: string; opened: number; completed: number; withDeviations: number }[];
+}) {
+  const max = Math.max(1, ...trend.map((t) => t.opened));
+  return (
+    <div className="rounded-xl border p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="font-semibold">מגמה שבועית (8 שבועות אחרונים)</div>
+        <div className="flex gap-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-sm bg-muted-foreground/40" /> נפתחו
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-sm bg-primary" /> הושלמו
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-sm bg-destructive" /> עם ליקויים
+          </span>
+        </div>
+      </div>
+      <div className="flex h-32 items-end gap-3">
+        {trend.map((t) => (
+          <div key={t.weekStart} className="flex flex-1 flex-col items-center gap-1">
+            <div className="flex h-24 w-full items-end justify-center gap-1">
+              <div
+                className="w-1/3 rounded-t bg-muted-foreground/40"
+                style={{ height: `${(t.opened / max) * 100}%` }}
+                title={`נפתחו: ${t.opened}`}
+              />
+              <div
+                className="w-1/3 rounded-t bg-primary"
+                style={{ height: `${(t.completed / max) * 100}%` }}
+                title={`הושלמו: ${t.completed}`}
+              />
+              <div
+                className="w-1/3 rounded-t bg-destructive"
+                style={{ height: `${(t.withDeviations / max) * 100}%` }}
+                title={`עם ליקויים: ${t.withDeviations}`}
+              />
+            </div>
+            <div className="text-[10px] text-muted-foreground">
+              {new Date(t.weekStart).toLocaleDateString("he-IL", {
+                day: "numeric",
+                month: "numeric",
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CapaDialog({ seed, onClose }: { seed: CapaSeed | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const createFn = useServerFn(createQaCapa);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [owner, setOwner] = useState("");
+  const [due, setDue] = useState("");
+  useEffect(() => {
+    if (seed) {
+      setTitle(seed.itemLabel ? `טיפול בליקוי: ${seed.itemLabel}` : "");
+      setDescription(seed.description ?? "");
+      setOwner("");
+      setDue("");
+    }
+  }, [seed]);
+  const create = useMutation({
+    mutationFn: () =>
+      createFn({
+        data: {
+          caseId: seed?.caseId,
+          quoteId: seed?.quoteId,
+          checkId: seed?.checkId,
+          stage: seed?.stage,
+          itemLabel: seed?.itemLabel,
+          title,
+          description,
+          ownerName: owner,
+          dueDate: due || null,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("פעולת CAPA נפתחה");
+      qc.invalidateQueries({ queryKey: ["qa-capa"] });
+      qc.invalidateQueries({ queryKey: ["qa-overview"] });
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message || "הפתיחה נכשלה"),
+  });
+  return (
+    <Dialog open={!!seed} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md" dir="rtl">
+        <DialogHeader>
+          <DialogTitle>פתיחת פעולה מתקנת (CAPA)</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="כותרת" />
+          <Textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="תיאור הליקוי והפעולה הנדרשת"
+            rows={3}
+          />
+          <Input
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+            placeholder="אחראי לטיפול"
+          />
+          <div>
+            <div className="mb-1 text-xs text-muted-foreground">תאריך יעד</div>
+            <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </div>
+          <Button
+            className="w-full"
+            onClick={() => create.mutate()}
+            disabled={create.isPending || !title.trim()}
+          >
+            פתח פעולה
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const CAPA_STATUS: Record<string, string> = { open: "פתוח", in_progress: "בטיפול", done: "הושלם" };
+
+function CapaTab() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(listQaCapa);
+  const updateFn = useServerFn(updateQaCapa);
+  const { data, error } = useQuery({
+    queryKey: ["qa-capa"],
+    queryFn: () => listFn(),
+    retry: false,
+  });
+  const [show, setShow] = useState<"active" | "done">("active");
+  const update = useMutation({
+    mutationFn: (v: Parameters<typeof updateFn>[0]["data"]) => updateFn({ data: v }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["qa-capa"] });
+      qc.invalidateQueries({ queryKey: ["qa-overview"] });
+    },
+    onError: (e: Error) => toast.error(e.message || "העדכון נכשל"),
+  });
+  if (!data) return <QueryState error={error} />;
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = data.filter((r) => (show === "done" ? r.status === "done" : r.status !== "done"));
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant={show === "active" ? "default" : "outline"}
+          onClick={() => setShow("active")}
+        >
+          פעילות
+        </Button>
+        <Button
+          size="sm"
+          variant={show === "done" ? "default" : "outline"}
+          onClick={() => setShow("done")}
+        >
+          הושלמו
+        </Button>
+        <span className="self-center text-xs text-muted-foreground">
+          פעולות נפתחות מהלשונית "סקירה", בלחיצה על "פתח CAPA" ליד ליקוי.
+        </span>
+      </div>
+      {rows.length === 0 && (
+        <p className="py-6 text-center text-sm text-muted-foreground">אין פעולות להצגה.</p>
+      )}
+      {rows.map((r) => {
+        const late = r.status !== "done" && r.due_date && r.due_date < today;
+        return (
+          <div
+            key={r.id}
+            className={cn("space-y-2 rounded-xl border p-3", late && "border-destructive/50")}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold">{r.title}</div>
+                <div className="text-xs text-muted-foreground">
+                  {r.code && `${r.code} · `}
+                  {r.stage && `${QA_STAGE_BY_KEY[r.stage]?.label ?? r.stage} · `}
+                  נפתח {new Date(r.created_at).toLocaleDateString("he-IL")}
+                </div>
+              </div>
+              <div className="flex gap-1">
+                {(["open", "in_progress", "done"] as const).map((st) => (
+                  <Button
+                    key={st}
+                    size="sm"
+                    variant={r.status === st ? "default" : "outline"}
+                    onClick={() => update.mutate({ id: r.id, status: st })}
+                  >
+                    {CAPA_STATUS[st]}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            {r.description && <p className="text-sm text-muted-foreground">{r.description}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                className="h-8 w-44 text-xs"
+                placeholder="אחראי"
+                defaultValue={r.owner_name}
+                onBlur={(e) =>
+                  e.target.value !== r.owner_name &&
+                  update.mutate({ id: r.id, ownerName: e.target.value })
+                }
+              />
+              <Input
+                type="date"
+                className="h-8 w-40 text-xs"
+                defaultValue={r.due_date ?? ""}
+                onBlur={(e) =>
+                  e.target.value !== (r.due_date ?? "") &&
+                  update.mutate({ id: r.id, dueDate: e.target.value || null })
+                }
+              />
+              {late && (
+                <Badge variant="secondary" className="text-destructive">
+                  באיחור
+                </Badge>
+              )}
+              <Input
+                className="h-8 min-w-[12rem] flex-1 text-xs"
+                placeholder="תיאור הטיפול / מסקנה"
+                defaultValue={r.resolution}
+                onBlur={(e) =>
+                  e.target.value !== r.resolution &&
+                  update.mutate({ id: r.id, resolution: e.target.value })
+                }
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

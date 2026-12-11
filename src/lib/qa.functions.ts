@@ -408,12 +408,37 @@ export const getQaOverview = createServerFn({ method: "GET" })
         createdAt: r.created_at,
         total: (r.items ?? []).length,
         answered,
-        failed: failed.map((i) => ({ label: i.label, note: i.note ?? "" })),
+        failed: failed.map((i) => ({ key: i.key, label: i.label, note: i.note ?? "" })),
         openRequired: blockingItems(r.items ?? []).length,
       };
     });
 
+    const weekMs = 7 * DAY;
+    const trend = Array.from({ length: 8 }, (_, n) => {
+      const end = Date.now() - (7 - n) * weekMs;
+      const start = end - weekMs;
+      const inWeek = rows.filter((r) => {
+        const c = new Date(r.created_at).getTime();
+        return c > start && c <= end;
+      });
+      return {
+        weekStart: new Date(start).toISOString(),
+        opened: inWeek.length,
+        completed: inWeek.filter((r) => r.completed_at).length,
+        withDeviations: inWeek.filter((r) => (r.items ?? []).some((i) => i.status === "not_ok"))
+          .length,
+      };
+    });
+    const { data: capaRows } = await context.supabase.from("qa_capa").select("status, due_date");
+    const today = new Date().toISOString().slice(0, 10);
+    const capaOpen = (capaRows ?? []).filter((c: { status: string }) => c.status !== "done");
+    const capaOverdue = capaOpen.filter(
+      (c: { due_date: string | null }) => c.due_date && c.due_date < today,
+    ).length;
+
     return {
+      trend,
+      capa: { open: capaOpen.length, overdue: capaOverdue },
       stats,
       ruleInsights: buildRuleInsights(stats),
       savedInsights: (insightsRes.data ?? []) as {
@@ -469,6 +494,125 @@ export const setQaInsightStatus = createServerFn({ method: "POST" })
     const { error } = await context.supabase
       .from("qa_insights")
       .update({ status: data.status })
+      .eq("id", data.id);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+type CapaRow = {
+  id: string;
+  case_id: string | null;
+  quote_id: string | null;
+  check_id: string | null;
+  stage: string | null;
+  item_label: string;
+  title: string;
+  description: string;
+  owner_name: string;
+  due_date: string | null;
+  status: "open" | "in_progress" | "done";
+  resolution: string;
+  created_at: string;
+  closed_at: string | null;
+};
+
+export const listQaCapa = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("qa_capa")
+      .select(
+        "id, case_id, quote_id, check_id, stage, item_label, title, description, owner_name, due_date, status, resolution, created_at, closed_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (error) throw error;
+    const rows = (data ?? []) as CapaRow[];
+    const caseIds = [...new Set(rows.map((r) => r.case_id).filter((x): x is string => !!x))];
+    const quoteIds = [...new Set(rows.map((r) => r.quote_id).filter((x): x is string => !!x))];
+    const [c, q] = await Promise.all([
+      caseIds.length
+        ? context.supabase.from("operations_cases").select("id, case_code").in("id", caseIds)
+        : Promise.resolve({ data: [] as { id: string; case_code: string }[] }),
+      quoteIds.length
+        ? context.supabase.from("quotes").select("id, quote_code").in("id", quoteIds)
+        : Promise.resolve({ data: [] as { id: string; quote_code: string }[] }),
+    ]);
+    const cm = new Map<string, string>(
+      (c.data ?? []).map((x: { id: string; case_code: string }) => [x.id, x.case_code]),
+    );
+    const qm = new Map<string, string>(
+      (q.data ?? []).map((x: { id: string; quote_code: string }) => [x.id, x.quote_code]),
+    );
+    return rows.map((r) => ({
+      ...r,
+      code: r.case_id ? (cm.get(r.case_id) ?? "") : r.quote_id ? (qm.get(r.quote_id) ?? "") : "",
+    }));
+  });
+
+export const createQaCapa = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      caseId?: string | null;
+      quoteId?: string | null;
+      checkId?: string | null;
+      stage?: string | null;
+      itemLabel?: string;
+      title: string;
+      description?: string;
+      ownerName?: string;
+      dueDate?: string | null;
+    }) => {
+      if (!input?.title?.trim()) throw new Error("יש להזין כותרת לפעולה");
+      return input;
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const organization_id = await getOrgId(context);
+    const { error } = await context.supabase.from("qa_capa").insert({
+      organization_id,
+      case_id: data.caseId || null,
+      quote_id: data.quoteId || null,
+      check_id: data.checkId || null,
+      stage: data.stage || null,
+      item_label: (data.itemLabel ?? "").slice(0, 200),
+      title: data.title.trim().slice(0, 200),
+      description: (data.description ?? "").slice(0, 2000),
+      owner_name: (data.ownerName ?? "").slice(0, 120),
+      due_date: data.dueDate || null,
+      created_by: context.userId,
+    } as never);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+export const updateQaCapa = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      id: string;
+      status?: "open" | "in_progress" | "done";
+      ownerName?: string;
+      dueDate?: string | null;
+      resolution?: string;
+    }) => {
+      if (!input?.id) throw new Error("id is required");
+      return input;
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const patch: Record<string, unknown> = {};
+    if (data.status) {
+      patch.status = data.status;
+      patch.closed_at = data.status === "done" ? new Date().toISOString() : null;
+    }
+    if (data.ownerName !== undefined) patch.owner_name = data.ownerName.slice(0, 120);
+    if (data.dueDate !== undefined) patch.due_date = data.dueDate || null;
+    if (data.resolution !== undefined) patch.resolution = data.resolution.slice(0, 2000);
+    const { error } = await context.supabase
+      .from("qa_capa")
+      .update(patch as never)
       .eq("id", data.id);
     if (error) throw error;
     return { ok: true };
