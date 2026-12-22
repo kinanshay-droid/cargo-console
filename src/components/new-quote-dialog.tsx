@@ -4211,7 +4211,11 @@ function Step5Pricing(p: Step5Props) {
   // עלויות" too, i.e. a custom line the rep names once becomes reusable
   // for the rest of this quote instead of being a one-off, disconnected row.
   const [customCatalogItems, setCustomCatalogItems] = useState<PricingItem[]>([]);
-  const costGroupCatalog = [...DEFAULT_PRICING_ITEMS, ...customCatalogItems];
+  // RFQ-sourced catalog entries are labelled with the agent chosen for this
+  // quote instead of the catalog's hard-coded placeholder agent.
+  const costGroupCatalog = [...DEFAULT_PRICING_ITEMS, ...customCatalogItems].map((item) =>
+    item.source === "rfq" && p.agent ? { ...item, sourceLabel: `RFQ - ${p.agent}` } : item,
+  );
   // Items can now each carry their own currency (see the per-row select
   // below) instead of being forced onto one shared currency, so totals are
   // computed per currency rather than as one lump sum — mixing e.g. USD and
