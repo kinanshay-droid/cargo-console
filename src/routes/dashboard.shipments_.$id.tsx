@@ -22,6 +22,7 @@ import {
   Wallet,
   Waypoints,
   Boxes,
+  Package,
   Thermometer,
   Truck,
   Calculator,
@@ -150,7 +151,54 @@ export const Route = createFileRoute("/dashboard/shipments_/$id")({
   component: CaseDetail,
 });
 
+type ProductForm = {
+  name: string;
+  description: string;
+  manufacturer: string;
+  sku: string;
+  hsCode: string;
+  originCountry: string;
+  quantity: string;
+  declaredValue: string;
+  valueCurrency: string;
+  netWeightKg: string;
+  batch: string;
+  expiry: string;
+  storageTemp: string;
+  hazmat: string;
+  unNumber: string;
+};
+
+const EMPTY_PRODUCT: ProductForm = {
+  name: "",
+  description: "",
+  manufacturer: "",
+  sku: "",
+  hsCode: "",
+  originCountry: "",
+  quantity: "",
+  declaredValue: "",
+  valueCurrency: "USD",
+  netWeightKg: "",
+  batch: "",
+  expiry: "",
+  storageTemp: "",
+  hazmat: "none",
+  unNumber: "",
+};
+
+function parseProduct(raw: unknown): ProductForm {
+  const r = isRecord(raw) ? raw : {};
+  const out = { ...EMPTY_PRODUCT };
+  for (const k of Object.keys(EMPTY_PRODUCT) as (keyof ProductForm)[]) {
+    const v = toText(r[k]);
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
 type Form = {
+  product: ProductForm;
   customerName: string;
   customerRef: string;
   shipmentKind: string;
@@ -880,12 +928,16 @@ function CaseDetail() {
       logisticsNotes: toText(payload.logisticsNotes),
       specialReq: toText(payload.specialReq),
       extraNotes: toText(payload.extraNotes),
+      product: parseProduct(payload.product),
       critilog,
     });
   }, [caseRow]);
 
   function upd<K extends keyof Form>(k: K, v: string) {
     setForm((f) => (f ? { ...f, [k]: v } : f));
+  }
+  function updProduct<K extends keyof ProductForm>(k: K, v: string) {
+    setForm((f) => (f ? { ...f, product: { ...f.product, [k]: v } } : f));
   }
   function updCl<K extends keyof CritiLogForm>(k: K, v: CritiLogForm[K]) {
     setForm((f) => (f ? { ...f, critilog: { ...f.critilog, [k]: v } } : f));
@@ -1321,6 +1373,7 @@ function CaseDetail() {
                   ? { ...form.services, pickup: true, land: true, delivery: true, insurance: false }
                   : form.services,
               routeApproved: form.routeApproved,
+              product: form.product,
               logisticsNotes: form.logisticsNotes.trim() || null,
               specialReq: form.specialReq.trim() || null,
               extraNotes: form.extraNotes.trim() || null,
@@ -2232,6 +2285,122 @@ function CaseDetail() {
               </div>
             )}
           </div>
+
+          <Section title="פרטי המוצר" icon={Package} tone="primary">
+            <Field label="שם המוצר">
+              <Input
+                value={form.product.name}
+                onChange={(e) => updProduct("name", e.target.value)}
+              />
+            </Field>
+            <Field label="יצרן">
+              <Input
+                value={form.product.manufacturer}
+                onChange={(e) => updProduct("manufacturer", e.target.value)}
+              />
+            </Field>
+            <Field label='מק"ט'>
+              <Input value={form.product.sku} onChange={(e) => updProduct("sku", e.target.value)} />
+            </Field>
+            <Field label="קוד מכס (HS)">
+              <Input
+                dir="ltr"
+                value={form.product.hsCode}
+                onChange={(e) => updProduct("hsCode", e.target.value)}
+                placeholder="3002.15"
+              />
+            </Field>
+            <Field label="ארץ ייצור">
+              <Input
+                value={form.product.originCountry}
+                onChange={(e) => updProduct("originCountry", e.target.value)}
+              />
+            </Field>
+            <Field label="כמות יחידות">
+              <Input
+                inputMode="numeric"
+                value={form.product.quantity}
+                onChange={(e) => updProduct("quantity", e.target.value)}
+              />
+            </Field>
+            <Field label="ערך מוצהר">
+              <div className="flex gap-2">
+                <Input
+                  inputMode="decimal"
+                  value={form.product.declaredValue}
+                  onChange={(e) => updProduct("declaredValue", e.target.value)}
+                />
+                <select
+                  value={form.product.valueCurrency}
+                  onChange={(e) => updProduct("valueCurrency", e.target.value)}
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                >
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="ILS">ILS</option>
+                </select>
+              </div>
+            </Field>
+            <Field label='משקל נטו (ק"ג)'>
+              <Input
+                inputMode="decimal"
+                value={form.product.netWeightKg}
+                onChange={(e) => updProduct("netWeightKg", e.target.value)}
+              />
+            </Field>
+            <Field label="אצווה (Lot / Batch)">
+              <Input
+                value={form.product.batch}
+                onChange={(e) => updProduct("batch", e.target.value)}
+              />
+            </Field>
+            <Field label="תאריך תפוגה">
+              <Input
+                type="date"
+                value={form.product.expiry}
+                onChange={(e) => updProduct("expiry", e.target.value)}
+              />
+            </Field>
+            <Field label="טווח טמפרטורת אחסון">
+              <Input
+                value={form.product.storageTemp}
+                onChange={(e) => updProduct("storageTemp", e.target.value)}
+                placeholder="2-8°C"
+              />
+            </Field>
+            <Field label="חומרים מסוכנים">
+              <select
+                value={form.product.hazmat}
+                onChange={(e) => updProduct("hazmat", e.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="none">לא</option>
+                <option value="dry_ice">קרח יבש (UN1845)</option>
+                <option value="lithium">סוללות ליתיום</option>
+                <option value="infectious">חומר ביולוגי / מדבק</option>
+                <option value="other">אחר</option>
+              </select>
+            </Field>
+            {form.product.hazmat !== "none" && (
+              <Field label="מספר UN">
+                <Input
+                  dir="ltr"
+                  value={form.product.unNumber}
+                  onChange={(e) => updProduct("unNumber", e.target.value)}
+                  placeholder="UN1845"
+                />
+              </Field>
+            )}
+            <div className="md:col-span-2 lg:col-span-4">
+              <Field label="תיאור המוצר">
+                <Textarea
+                  rows={2}
+                  value={form.product.description}
+                  onChange={(e) => updProduct("description", e.target.value)}
+                />
+              </Field>
+            </div>
+          </Section>
 
           <div className="rounded-2xl border bg-card p-5 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
