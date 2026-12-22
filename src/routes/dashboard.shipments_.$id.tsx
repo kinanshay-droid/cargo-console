@@ -1566,61 +1566,65 @@ function CaseDetail() {
           ) : null}
         </div>
         {form && caseRow ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <ActionButtonGroup onSave={handleSave} saving={saving} />
-            <CaseDocumentsLauncher caseId={id} />
-            <QaChecklistLauncher caseId={id} />
-            {awbData && (
-              <AwbLauncher
-                caseId={id}
-                data={awbData}
-                saved={
-                  isRecord(caseRow?.payload) && isRecord(caseRow.payload.awb)
-                    ? (caseRow.payload.awb as Partial<AwbData>)
-                    : null
-                }
-              />
-            )}
-            <CustomsBrokerageLauncher caseId={id} />
-            {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
-            {courierReportData && form.critilog.courierId && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={sendReport.isPending}
-                onClick={() => sendReport.mutate(buildCourierTaskReportHtml(courierReportData))}
-              >
-                <Send className="h-3.5 w-3.5" />
-                {sendReport.isPending
-                  ? "שולח…"
-                  : courierReportSentAt
-                    ? "שליחת דוח מעודכן לבלדר"
-                    : "שליחת דוח לבלדר"}
+          <div className="flex w-full flex-col gap-2 lg:w-auto lg:items-end">
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionButtonGroup onSave={handleSave} saving={saving} />
+              <Button asChild variant="ghost" className="gap-2 text-muted-foreground">
+                <Link to="/dashboard/shipments">
+                  <ArrowRight className="h-4 w-4" /> חזרה למשלוחים
+                </Link>
               </Button>
-            )}
-            {form.critilog.pickupIsrael && (
-              <PackagingChecklistLauncher
-                caseId={id}
-                boxes={checklistBoxes}
-                existingChecklists={
-                  isRecord(casePayload.packagingChecklists) ? casePayload.packagingChecklists : {}
-                }
-                baseSnapshot={checklistCaseSnapshot ?? {}}
-                defaults={{
-                  shipmentNumber: form.unifreightNumber.trim() || caseRow.case_code,
-                  customer: form.customerName,
-                  destination: form.shipmentKind === "domestic" ? "ישראל" : form.destPort,
-                }}
-                lockDestination={form.shipmentKind === "domestic"}
-              />
-            )}
-            <Button asChild variant="ghost" className="gap-2 text-muted-foreground">
-              <Link to="/dashboard/shipments">
-                <ArrowRight className="h-4 w-4" /> חזרה למשלוחים
-              </Link>
-            </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 px-2 py-1.5">
+              <CaseDocumentsLauncher caseId={id} />
+              <QaChecklistLauncher caseId={id} />
+              {awbData && (
+                <AwbLauncher
+                  caseId={id}
+                  data={awbData}
+                  saved={
+                    isRecord(caseRow?.payload) && isRecord(caseRow.payload.awb)
+                      ? (caseRow.payload.awb as Partial<AwbData>)
+                      : null
+                  }
+                />
+              )}
+              <CustomsBrokerageLauncher caseId={id} />
+              {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
+              {courierReportData && form.critilog.courierId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={sendReport.isPending}
+                  onClick={() => sendReport.mutate(buildCourierTaskReportHtml(courierReportData))}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {sendReport.isPending
+                    ? "שולח…"
+                    : courierReportSentAt
+                      ? "שליחת דוח מעודכן לבלדר"
+                      : "שליחת דוח לבלדר"}
+                </Button>
+              )}
+              {form.critilog.pickupIsrael && (
+                <PackagingChecklistLauncher
+                  caseId={id}
+                  boxes={checklistBoxes}
+                  existingChecklists={
+                    isRecord(casePayload.packagingChecklists) ? casePayload.packagingChecklists : {}
+                  }
+                  baseSnapshot={checklistCaseSnapshot ?? {}}
+                  defaults={{
+                    shipmentNumber: form.unifreightNumber.trim() || caseRow.case_code,
+                    customer: form.customerName,
+                    destination: form.shipmentKind === "domestic" ? "ישראל" : form.destPort,
+                  }}
+                  lockDestination={form.shipmentKind === "domestic"}
+                />
+              )}
+            </div>
           </div>
         ) : (
           <Button asChild variant="outline" className="gap-2">
