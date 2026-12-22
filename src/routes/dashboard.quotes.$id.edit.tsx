@@ -370,7 +370,7 @@ function EditQuote() {
       airline: quote.airline ?? "",
       currency: quote.currency ?? "",
       marginPct: quote.margin_pct != null ? String(quote.margin_pct) : "",
-      total: quote.total != null ? String(quote.total) : "",
+      total: quote.total != null ? String(Math.round(Number(quote.total) * 100) / 100) : "",
       pricingItems,
       pricingNotes: toText(payload.pricingNotes),
       dropType,
@@ -667,7 +667,7 @@ function EditQuote() {
             airline: form.airline || null,
             currency: form.currency || null,
             marginPct: form.marginPct ? Number(form.marginPct) : null,
-            total: form.total ? Number(form.total) : null,
+            total: form.total ? Math.round(Number(form.total) * 100) / 100 : null,
             payload: {
               ...originalPayload,
               shipmentTypeTags: form.shipmentTypeTags,

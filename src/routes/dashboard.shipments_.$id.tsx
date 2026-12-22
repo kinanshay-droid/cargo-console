@@ -897,7 +897,7 @@ function CaseDetail() {
       pickupContacts: parseContacts(payload.pickupContacts),
       deliveryContacts: parseContacts(payload.deliveryContacts),
       currency: caseRow.currency ?? "",
-      total: caseRow.total != null ? String(caseRow.total) : "",
+      total: caseRow.total != null ? String(Math.round(Number(caseRow.total) * 100) / 100) : "",
       blNumber: toText(payload.blNumber),
       houseBlNumber: toText(payload.houseBlNumber),
       unifreightNumber: toText(payload.unifreightNumber),
@@ -1346,7 +1346,7 @@ function CaseDetail() {
             agent: form.agent || null,
             airline: form.airline || null,
             currency: form.currency || null,
-            total: form.total ? Number(form.total) : null,
+            total: form.total ? Math.round(Number(form.total) * 100) / 100 : null,
             payload: {
               ...originalPayload,
               pickupAddress: form.pickupAddress.trim() || null,

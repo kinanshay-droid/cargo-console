@@ -1609,7 +1609,7 @@ export function NewQuoteDialog({
       const totalCost = pricingItems.reduce((s, i) => s + (Number(i.price) || 0), 0);
       const marginPct = Number(margin) || 0;
       const discountAmt = Number(discount) || 0;
-      const total = totalCost * (1 + marginPct / 100) - discountAmt;
+      const total = Math.round((totalCost * (1 + marginPct / 100) - discountAmt) * 100) / 100;
       const res = await createQuoteFn({
         data: {
           quoteCode,
