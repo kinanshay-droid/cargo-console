@@ -1361,6 +1361,19 @@ export function NewQuoteDialog({
       return next;
     });
   }, [packSelections, packages]);
+  // Rows priced from an agent RFQ show the agent that was actually picked in
+  // step 4 (the catalog placeholders hard-code "QuickSTAT"). Follows the
+  // selection, and for drop shipments uses the first selected agent.
+  const rfqAgentName = kind === "distribution" ? (agents[0] ?? "") : agent;
+  useEffect(() => {
+    if (!rfqAgentName) return;
+    const label = `RFQ - ${rfqAgentName}`;
+    setPricingItems((rows) =>
+      rows.some((r) => r.source === "rfq" && r.sourceLabel !== label)
+        ? rows.map((r) => (r.source === "rfq" ? { ...r, sourceLabel: label } : r))
+        : rows,
+    );
+  }, [rfqAgentName]);
   // Step 6 state — סיכום
   const [discount, setDiscount] = useState<string>("0");
   const [internalNotes, setInternalNotes] = useState<string>("");
