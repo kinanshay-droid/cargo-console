@@ -1570,7 +1570,17 @@ function CaseDetail() {
             <ActionButtonGroup onSave={handleSave} saving={saving} />
             <CaseDocumentsLauncher caseId={id} />
             <QaChecklistLauncher caseId={id} />
-            {awbData && <AwbLauncher data={awbData} />}
+            {awbData && (
+              <AwbLauncher
+                caseId={id}
+                data={awbData}
+                saved={
+                  isRecord(caseRow?.payload) && isRecord(caseRow.payload.awb)
+                    ? (caseRow.payload.awb as Partial<AwbData>)
+                    : null
+                }
+              />
+            )}
             <CustomsBrokerageLauncher caseId={id} />
             {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
             {courierReportData && form.critilog.courierId && (

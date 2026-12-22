@@ -715,3 +715,41 @@ export const saveCaseCustoms = createServerFn({ method: "POST" })
     if (error) throw error;
     return row;
   });
+
+// Manual edits to the case's air waybill (payload.awb): free-text overrides
+// layered on top of what the page derives from the case. Passing an empty
+// object clears them.
+export const saveCaseAwb = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { id: string; overrides: Record<string, string | string[]> }) => {
+    if (!input?.id || typeof input.id !== "string") throw new Error("id is required");
+    if (!input?.overrides || typeof input.overrides !== "object") throw new Error("overrides is required");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: existing, error: getErr } = await supabase
+      .from("operations_cases")
+      .select("payload")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (getErr) throw getErr;
+    if (!existing) throw new Error("Case not found");
+    const payload =
+      existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload)
+        ? (existing.payload as Record<string, unknown>)
+        : {};
+    const clean: Record<string, string | string[]> = {};
+    for (const [k, v] of Object.entries(data.overrides)) {
+      if (!/^[A-Za-z]{1,40}$/.test(k)) continue;
+      if (Array.isArray(v)) clean[k] = v.map((x) => String(x).slice(0, 500)).slice(0, 60);
+      else clean[k] = String(v ?? "").slice(0, 3000);
+    }
+    const nextPayload = { ...payload, awb: Object.keys(clean).length ? clean : null };
+    const { error } = await supabase
+      .from("operations_cases")
+      .update({ payload: nextPayload as never })
+      .eq("id", data.id);
+    if (error) throw error;
+    return { ok: true as const };
+  });

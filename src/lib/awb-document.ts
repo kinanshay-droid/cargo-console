@@ -30,7 +30,72 @@ export type AwbData = {
   reference: string;
   executedDate: string;
   executedPlace: string;
+  // Optional boxes, filled by hand in the editor.
+  shipperAccount?: string;
+  consigneeAccount?: string;
+  agentIata?: string;
+  rateClass?: string;
+  rate?: string;
+  total?: string;
+  weightCharge?: string;
+  otherCharges?: string;
+  chargesType?: string;
+  signatureShipper?: string;
+  signatureCarrier?: string;
+  freeText?: string;
 };
+
+/** Editable fields in the AWB editor, in form order. */
+export const AWB_FIELDS: { key: keyof AwbData; label: string; area?: boolean; group: string }[] = [
+  { key: "mawb", label: "מספר AWB", group: "כללי" },
+  { key: "hawb", label: "מספר HAWB", group: "כללי" },
+  { key: "reference", label: "Reference / Optional Shipping Information", group: "כללי" },
+  { key: "shipperName", label: "Shipper - שם", group: "שולח ונמען" },
+  { key: "shipperAddress", label: "Shipper - כתובת", area: true, group: "שולח ונמען" },
+  { key: "shipperAccount", label: "Shipper's Account Number", group: "שולח ונמען" },
+  { key: "consigneeName", label: "Consignee - שם", group: "שולח ונמען" },
+  { key: "consigneeAddress", label: "Consignee - כתובת", area: true, group: "שולח ונמען" },
+  { key: "consigneeAccount", label: "Consignee's Account Number", group: "שולח ונמען" },
+  { key: "issuedBy", label: "Issued by", group: "סוכן" },
+  { key: "agentName", label: "Issuing Carrier's Agent - שם", group: "סוכן" },
+  { key: "agentCity", label: "Agent - עיר", group: "סוכן" },
+  { key: "agentIata", label: "Agent's IATA Code", group: "סוכן" },
+  { key: "accountingInfo", label: "Accounting Information", area: true, group: "סוכן" },
+  { key: "originAirport", label: "Airport of Departure", group: "מסלול" },
+  { key: "destAirport", label: "Airport of Destination", group: "מסלול" },
+  { key: "carrier", label: "By First Carrier", group: "מסלול" },
+  { key: "flight", label: "Flight", group: "מסלול" },
+  { key: "flightDate", label: "Flight Date", group: "מסלול" },
+  { key: "currency", label: "Currency", group: "ערכים" },
+  { key: "declaredCarriage", label: "Declared Value for Carriage", group: "ערכים" },
+  { key: "declaredCustoms", label: "Declared Value for Customs", group: "ערכים" },
+  { key: "insurance", label: "Amount of Insurance", group: "ערכים" },
+  { key: "handlingInfo", label: "Handling Information", area: true, group: "מטען" },
+  { key: "pieces", label: "No. of Pieces", group: "מטען" },
+  { key: "grossWeight", label: "Gross Weight", group: "מטען" },
+  { key: "chargeableWeight", label: "Chargeable Weight", group: "מטען" },
+  { key: "rateClass", label: "Rate Class", group: "מטען" },
+  { key: "rate", label: "Rate / Charge", group: "מטען" },
+  { key: "total", label: "Total", group: "מטען" },
+  {
+    key: "natureOfGoods",
+    label: "Nature and Quantity of Goods (שורה לכל פריט)",
+    area: true,
+    group: "מטען",
+  },
+  { key: "chargesType", label: "Prepaid / Collect", group: "חיובים" },
+  { key: "weightCharge", label: "Weight Charge", group: "חיובים" },
+  { key: "otherCharges", label: "Other Charges", area: true, group: "חיובים" },
+  { key: "signatureShipper", label: "Signature of Shipper or his Agent (שם)", group: "חתימות" },
+  {
+    key: "signatureCarrier",
+    label: "Signature of Issuing Carrier or its Agent (שם)",
+    group: "חתימות",
+  },
+  { key: "executedDate", label: "Executed on (date)", group: "חתימות" },
+  { key: "executedPlace", label: "at (place)", group: "חתימות" },
+  { key: "freeText", label: "הערות חופשיות (מודפס בתחתית השטר)", area: true, group: "חתימות" },
+];
 
 function esc(v: string): string {
   return v
@@ -83,8 +148,8 @@ export function buildAwbHtml(d: AwbData): string {
 
   <div class="row" style="grid-template-columns: 1.25fr 1fr;">
     <div style="border-inline-end:1px solid #000;">
-      ${cell("Shipper's Name and Address", `${d.shipperName}\n${d.shipperAddress}`.trim(), "min-height:30mm;border-inline-end:0;border-bottom:1px solid #000;")}
-      ${cell("Consignee's Name and Address", `${d.consigneeName}\n${d.consigneeAddress}`.trim(), "min-height:30mm;border-inline-end:0;")}
+      ${cell("Shipper's Name and Address", `${d.shipperName}\n${d.shipperAddress}${d.shipperAccount ? `\nAcct: ${d.shipperAccount}` : ""}`.trim(), "min-height:30mm;border-inline-end:0;border-bottom:1px solid #000;")}
+      ${cell("Consignee's Name and Address", `${d.consigneeName}\n${d.consigneeAddress}${d.consigneeAccount ? `\nAcct: ${d.consigneeAccount}` : ""}`.trim(), "min-height:30mm;border-inline-end:0;")}
     </div>
     <div>
       <div class="c" style="min-height:30mm;border-inline-end:0;border-bottom:1px solid #000;">
@@ -103,7 +168,7 @@ export function buildAwbHtml(d: AwbData): string {
   </div>
 
   <div class="row" style="grid-template-columns: 1.25fr 1fr;">
-    ${cell("Issuing Carrier's Agent Name and City", `${d.agentName}${d.agentCity ? `\n${d.agentCity}` : ""}`, "min-height:20mm;")}
+    ${cell("Issuing Carrier's Agent Name and City", `${d.agentName}${d.agentCity ? `\n${d.agentCity}` : ""}${d.agentIata ? `\nIATA: ${d.agentIata}` : ""}`, "min-height:20mm;")}
     ${cell("Accounting Information", d.accountingInfo, "min-height:20mm;")}
   </div>
 
@@ -136,7 +201,17 @@ export function buildAwbHtml(d: AwbData): string {
     ${cell("", d.pieces, "")}
     ${cell("", d.grossWeight, "")}
     ${cell("", d.chargeableWeight, "")}
-    <div class="c"><div class="v" style="font-weight:500;">${goods}</div></div>
+    <div class="c"><div class="v" style="font-weight:500;">${goods}</div>${
+      d.rateClass || d.rate || d.total
+        ? `<div class="v" style="margin-top:6px;font-weight:500;">${[
+            d.rateClass ? `Rate class: ${esc(d.rateClass)}` : "",
+            d.rate ? `Rate/Charge: ${esc(d.rate)}` : "",
+            d.total ? `Total: ${esc(d.total)}` : "",
+          ]
+            .filter(Boolean)
+            .join(" &nbsp;|&nbsp; ")}</div>`
+        : ""
+    }</div>
   </div>
 
   <div class="row" style="grid-template-columns: 1fr 1fr;">
@@ -144,19 +219,21 @@ export function buildAwbHtml(d: AwbData): string {
       Shipper certifies that the particulars on the face hereof are correct and that insofar as any part of the consignment
       contains dangerous goods, such part is properly described by name and is in proper condition for carriage by air
       according to the applicable Dangerous Goods Regulations.
-      <div class="sig"></div>
+      <div class="sig"><div class="v">${esc(d.signatureShipper ?? "")}</div></div>
       <div class="l">Signature of Shipper or his Agent</div>
     </div>
     <div class="c" style="min-height:24mm;">
-      <div class="l">Other Charges</div>
+      <div class="l">Other Charges${d.chargesType ? ` (${esc(d.chargesType)})` : ""}</div>
+      <div class="v">${d.weightCharge ? `Weight charge: ${esc(d.weightCharge)}<br>` : ""}${multi(d.otherCharges ?? "")}</div>
     </div>
   </div>
 
   <div class="row" style="grid-template-columns: 1fr 1fr 1fr;">
     ${cell("Executed on (date)", d.executedDate, "min-height:14mm;")}
     ${cell("at (place)", d.executedPlace, "min-height:14mm;")}
-    ${cell("Signature of Issuing Carrier or its Agent", "", "min-height:14mm;")}
+    ${cell("Signature of Issuing Carrier or its Agent", d.signatureCarrier ?? "", "min-height:14mm;")}
   </div>
 </div>
+${d.freeText?.trim() ? `<div style="width:194mm;margin:4mm auto 0;font-size:10px;white-space:pre-wrap;"><b>Remarks:</b> ${esc(d.freeText)}</div>` : ""}
 </body></html>`;
 }
