@@ -96,6 +96,8 @@ import type { ChecklistCaseSnapshot, ChecklistBox } from "@/lib/packaging-checkl
 import { CourierTaskReportLauncher } from "@/components/courier-task-report-dialog";
 import { CaseDocumentsLauncher } from "@/components/case-documents-dialog";
 import { QaChecklistLauncher } from "@/components/qa-checklist-dialog";
+import { AwbLauncher } from "@/components/awb-dialog";
+import type { AwbData } from "@/lib/awb-document";
 import { CustomsBrokerageLauncher } from "@/components/customs-brokerage-dialog";
 import {
   buildCourierTaskReportHtml,
@@ -1327,6 +1329,74 @@ function CaseDetail() {
     };
   }, [form, caseRow, checklistBoxes, packageTotals, branding.name]);
 
+  // Air Waybill view of the case (export and drop shipments only): maps what
+  // is already on file onto the AWB boxes; anything not recorded stays blank.
+  const awbData: AwbData | null = useMemo(() => {
+    if (!form || !caseRow) return null;
+    if (form.shipmentKind !== "export" && form.shipmentKind !== "distribution") return null;
+    const payload = isRecord(caseRow.payload) ? caseRow.payload : {};
+    const journey = isRecord(payload.journey) ? payload.journey : {};
+    const contactLines = (list: ContactForm[]) =>
+      list
+        .filter((c) => c.name.trim() || c.phone.trim() || c.email.trim())
+        .map((c) => [c.name, c.phone, c.email].filter((x) => x.trim()).join(" · "))
+        .join("\n");
+    const join = (...parts: string[]) => parts.filter((x) => x.trim()).join("\n");
+
+    const pieces =
+      packageCalcs.reduce((sum, c) => sum + c.qty, 0) +
+      form.packSelections.reduce((sum, sel) => sum + (sel.qty > 0 ? sel.qty : 0), 0);
+    const goods: string[] = [];
+    if (form.product.name.trim()) goods.push(form.product.name.trim());
+    if (form.product.description.trim()) goods.push(form.product.description.trim());
+    if (form.product.hsCode.trim()) goods.push(`HS: ${form.product.hsCode.trim()}`);
+    if (form.product.storageTemp.trim()) goods.push(`Temp: ${form.product.storageTemp.trim()}`);
+    packageCalcs.forEach((c) => {
+      if (c.qty > 0 && c.dims) {
+        goods.push(`${c.qty} x ${c.dims.length}x${c.dims.width}x${c.dims.height} cm`);
+      }
+    });
+    const handling: string[] = [];
+    if (form.product.hazmat === "dry_ice") handling.push("Dry Ice UN1845");
+    else if (form.product.hazmat !== "none" && form.product.unNumber.trim())
+      handling.push(form.product.unNumber.trim());
+    if (form.specialReq.trim()) handling.push(form.specialReq.trim());
+    const customsValue = form.product.declaredValue.trim()
+      ? `${form.product.declaredValue.trim()} ${form.product.valueCurrency}`
+      : "NCV";
+    const fmtKg = (n: number) => (n > 0 ? n.toFixed(1) : "");
+
+    return {
+      mawb: form.blNumber.trim(),
+      hawb: form.houseBlNumber.trim(),
+      shipperName: form.customerName,
+      shipperAddress: join(form.pickupAddress, contactLines(form.pickupContacts)),
+      consigneeName: "",
+      consigneeAddress: join(form.deliveryAddress, contactLines(form.deliveryContacts)),
+      issuedBy: form.airline,
+      agentName: branding.name ?? "",
+      agentCity: "",
+      accountingInfo: form.invoiceNumber.trim() ? `Invoice: ${form.invoiceNumber.trim()}` : "",
+      originAirport: form.originPort,
+      destAirport: form.destPort,
+      carrier: form.airline,
+      flight: toText(journey.journeyNumber),
+      flightDate: form.departDate,
+      currency: form.currency,
+      declaredCarriage: "NVD",
+      declaredCustoms: customsValue,
+      insurance: "NIL",
+      handlingInfo: handling.join("\n"),
+      pieces: pieces > 0 ? String(pieces) : "",
+      grossWeight: fmtKg(packageTotals.grossWeight),
+      chargeableWeight: fmtKg(packageTotals.chargeableWeight),
+      natureOfGoods: goods,
+      reference: form.reference.trim(),
+      executedDate: new Date().toLocaleDateString("en-GB"),
+      executedPlace: form.originPort.replace(/^\([A-Z]{3}\)\s*/, "").split(",")[0],
+    };
+  }, [form, caseRow, packageCalcs, packageTotals, branding.name]);
+
   async function handleSave() {
     if (!form) return;
     setSaving(true);
@@ -1500,6 +1570,7 @@ function CaseDetail() {
             <ActionButtonGroup onSave={handleSave} saving={saving} />
             <CaseDocumentsLauncher caseId={id} />
             <QaChecklistLauncher caseId={id} />
+            {awbData && <AwbLauncher data={awbData} />}
             <CustomsBrokerageLauncher caseId={id} />
             {courierReportData && <CourierTaskReportLauncher data={courierReportData} />}
             {courierReportData && form.critilog.courierId && (
