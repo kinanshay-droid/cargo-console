@@ -94,6 +94,32 @@ function getBlNumber(c: CaseRow): string | null {
 const SHIP_KIND_ORDER = ["export", "import", "distribution", "domestic"] as const;
 type ShipKindValue = (typeof SHIP_KIND_ORDER)[number];
 
+// Per-kind colors for the four "active shipments" cards: a tinted card with a
+// matching border, header text and count badge (export blue, import teal,
+// domestic amber, drop purple).
+const SHIP_KIND_CARD: Record<ShipKindValue, { card: string; head: string; badge: string }> = {
+  export: {
+    card: "border-[#378ADD]/50 bg-[#378ADD]/[0.08]",
+    head: "text-[#185FA5] dark:text-[#85B7EB] border-[#378ADD]/30",
+    badge: "bg-[#378ADD]/20 text-[#185FA5] dark:text-[#85B7EB]",
+  },
+  import: {
+    card: "border-[#1D9E75]/50 bg-[#1D9E75]/[0.08]",
+    head: "text-[#0F6E56] dark:text-[#5DCAA5] border-[#1D9E75]/30",
+    badge: "bg-[#1D9E75]/20 text-[#0F6E56] dark:text-[#5DCAA5]",
+  },
+  domestic: {
+    card: "border-[#BA7517]/50 bg-[#BA7517]/[0.08]",
+    head: "text-[#854F0B] dark:text-[#EF9F27] border-[#BA7517]/30",
+    badge: "bg-[#BA7517]/20 text-[#854F0B] dark:text-[#EF9F27]",
+  },
+  distribution: {
+    card: "border-[#7F77DD]/50 bg-[#7F77DD]/[0.08]",
+    head: "text-[#534AB7] dark:text-[#AFA9EC] border-[#7F77DD]/30",
+    badge: "bg-[#7F77DD]/20 text-[#534AB7] dark:text-[#AFA9EC]",
+  },
+};
+
 const SHIP_KIND_CONFIG: Record<ShipKindValue, { label: string; icon: typeof Truck; badgeClass: string }> = {
   export: { label: "ייצוא", icon: Plane, badgeClass: "bg-primary/10 text-primary" },
   import: { label: "ייבוא", icon: Ship, badgeClass: "bg-accent/15 text-accent" },
@@ -466,17 +492,18 @@ function OperationsDashboard() {
                 })
                 .slice(0, 6);
               const conf = SHIP_KIND_CONFIG[kind];
+              const color = SHIP_KIND_CARD[kind];
               const KindIcon = conf.icon;
               return (
-                <div key={kind} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-                  <div className="flex items-center justify-between border-b p-4">
+                <div key={kind} className={cn("overflow-hidden rounded-2xl border shadow-sm", color.card)}>
+                  <div className={cn("flex items-center justify-between border-b p-4", color.head)}>
                     <div className="flex items-center gap-2 text-sm font-semibold">
-                      <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", conf.badgeClass)}>
+                      <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", color.badge)}>
                         <KindIcon className="h-3.5 w-3.5" />
                       </span>
                       {conf.label}
                     </div>
-                    <Badge className={conf.badgeClass}>{kindCases.length}</Badge>
+                    <Badge className={cn("hover:bg-transparent", color.badge)}>{kindCases.length}</Badge>
                   </div>
                   <Table>
                     <TableHeader>
