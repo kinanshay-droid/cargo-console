@@ -1,3 +1,4 @@
+import { SHIP_KIND_CARD, type ShipKindKey } from "@/lib/ship-kind-colors";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -29,6 +30,13 @@ import { listCustomers } from "@/lib/customers.functions";
 import { TONE_BADGE, TONE_GRADIENT, TONE_OUTLINE_BUTTON } from "@/lib/theme";
 
 type SortKey = "newest" | "oldest" | "total_desc" | "total_asc" | "depart_asc" | "depart_desc";
+
+const KIND_LABEL: Record<string, string> = {
+  export: "ייצוא",
+  import: "ייבוא",
+  distribution: "משלוחי דרופ",
+  domestic: "פנים ארצי",
+};
 
 const SHIPMENT_MODE_LABEL: Record<string, string> = {
   direct: "משלוח ישיר",
@@ -303,15 +311,11 @@ function CommercialDashboard() {
             אין הצעות שמורות עדיין
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 p-6 md:grid-cols-2 xl:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3 p-6 lg:grid-cols-4">
             {quotes.slice(0, 8).map((q) => {
-              const m = q.shipment_mode;
-              const badgeCls =
-                m === "console"
-                  ? TONE_BADGE.accent
-                  : m === "direct"
-                    ? TONE_BADGE.muted
-                    : TONE_BADGE.success;
+              const kind = (q.shipment_kind ?? "") as ShipKindKey;
+              const kindColor = SHIP_KIND_CARD[kind];
+              const kindLabel = KIND_LABEL[kind] ?? SHIPMENT_MODE_LABEL[q.shipment_mode] ?? q.shipment_mode;
               const route = [q.origin_port, q.dest_port].filter(Boolean).join(" → ");
               const totalNum = Number(q.total ?? 0);
               const hasTotal = q.total != null && !Number.isNaN(totalNum) && totalNum !== 0;
@@ -326,43 +330,31 @@ function CommercialDashboard() {
                   data-testid="saved-quote-row"
                   data-quote-code={q.quote_code}
                   data-shipment-mode={q.shipment_mode}
-                  className="group flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-lg"
+                  className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-card p-4 text-center transition-all hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-lg"
                 >
-                  {/* Row 1: code + mode badge */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-primary">
-                      {q.quote_code}
-                    </span>
-                    <span
-                      data-testid="saved-quote-mode"
-                      className={cn(
-                        "rounded-full border px-2 py-0.5 text-[10px] font-medium",
-                        badgeCls,
-                      )}
-                    >
-                      {SHIPMENT_MODE_LABEL[q.shipment_mode] ?? q.shipment_mode}
-                    </span>
-                  </div>
-
-                  {/* Row 2: customer */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-semibold text-primary">
-                      {q.customer_name ?? "ללא לקוח"}
-                    </span>
-                    {q.incoterm && (
-                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
-                        {q.incoterm}
-                      </span>
+                  <span
+                    data-testid="saved-quote-mode"
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 text-[10px] font-medium",
+                      kindColor?.badge ?? "bg-muted text-muted-foreground",
                     )}
+                  >
+                    {kindLabel}
+                  </span>
+                  <div className="mt-2 text-2xl font-bold tabular-nums text-primary">
+                    {totalStr ?? "—"}
                   </div>
-
-                  {/* Row 3: route + date */}
-                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span className="truncate">
-                      {route || <span className="text-muted-foreground/50">— ללא מסלול —</span>}
-                    </span>
+                  <div className="text-[11px] text-muted-foreground">{q.currency ?? "USD"}</div>
+                  <div className="mt-2 w-full truncate text-sm font-semibold text-primary">
+                    {q.customer_name ?? "ללא לקוח"}
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground">{q.quote_code}</div>
+                  <div className="w-full truncate text-[11px] text-muted-foreground">
+                    {route || "— ללא מסלול —"}
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 text-[11px]">
                     {q.depart_date && (
-                      <span className="shrink-0 tabular-nums">
+                      <span className="tabular-nums text-muted-foreground">
                         {new Date(q.depart_date).toLocaleDateString("he-IL", {
                           day: "2-digit",
                           month: "2-digit",
@@ -370,28 +362,10 @@ function CommercialDashboard() {
                         })}
                       </span>
                     )}
+                    {q.margin_pct != null && (
+                      <span className="font-medium text-success">רווח {Number(q.margin_pct)}%</span>
+                    )}
                   </div>
-
-                  {/* Row 4: total + margin */}
-                  {(hasTotal || q.margin_pct != null) && (
-                    <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
-                      {hasTotal ? (
-                        <span className="text-sm font-bold text-primary tabular-nums">
-                          {totalStr}
-                          <span className="mr-1 text-[10px] font-normal text-muted-foreground">
-                            {q.currency ?? "USD"}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground/50">—</span>
-                      )}
-                      {q.margin_pct != null && (
-                        <span className="text-[11px] font-medium text-success">
-                          רווח {Number(q.margin_pct)}%
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </Link>
               );
             })}
