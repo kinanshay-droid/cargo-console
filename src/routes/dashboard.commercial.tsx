@@ -315,7 +315,8 @@ function CommercialDashboard() {
             {quotes.slice(0, 8).map((q) => {
               const kind = (q.shipment_kind ?? "") as ShipKindKey;
               const kindColor = SHIP_KIND_CARD[kind];
-              const kindLabel = KIND_LABEL[kind] ?? SHIPMENT_MODE_LABEL[q.shipment_mode] ?? q.shipment_mode;
+              const kindLabel =
+                KIND_LABEL[kind] ?? SHIPMENT_MODE_LABEL[q.shipment_mode] ?? q.shipment_mode;
               const route = [q.origin_port, q.dest_port].filter(Boolean).join(" → ");
               const totalNum = Number(q.total ?? 0);
               const hasTotal = q.total != null && !Number.isNaN(totalNum) && totalNum !== 0;
