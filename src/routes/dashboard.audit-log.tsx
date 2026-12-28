@@ -64,7 +64,7 @@ function AuditLogPage() {
           <Input
             value={filters.entityType}
             onChange={(e) => setFilters((f) => ({ ...f, entityType: e.target.value }))}
-            placeholder="לדוגמה: customer"
+            placeholder="לדוגמה: customers, quotes, operations_cases"
           />
         </div>
         <div className="space-y-1">
