@@ -1,3 +1,4 @@
+import { SHIP_KIND_CARD } from "@/lib/ship-kind-colors";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
@@ -93,32 +94,6 @@ function getBlNumber(c: CaseRow): string | null {
 // case inherits its shipment_kind from the quote it was transferred from.
 const SHIP_KIND_ORDER = ["export", "import", "distribution", "domestic"] as const;
 type ShipKindValue = (typeof SHIP_KIND_ORDER)[number];
-
-// Per-kind colors for the four "active shipments" cards: a tinted card with a
-// matching border, header text and count badge (export blue, import teal,
-// domestic amber, drop purple).
-const SHIP_KIND_CARD: Record<ShipKindValue, { card: string; head: string; badge: string }> = {
-  export: {
-    card: "border-[#378ADD]/50 bg-[#378ADD]/[0.08]",
-    head: "text-[#185FA5] dark:text-[#85B7EB] border-[#378ADD]/30",
-    badge: "bg-[#378ADD]/20 text-[#185FA5] dark:text-[#85B7EB]",
-  },
-  import: {
-    card: "border-[#1D9E75]/50 bg-[#1D9E75]/[0.08]",
-    head: "text-[#0F6E56] dark:text-[#5DCAA5] border-[#1D9E75]/30",
-    badge: "bg-[#1D9E75]/20 text-[#0F6E56] dark:text-[#5DCAA5]",
-  },
-  domestic: {
-    card: "border-[#BA7517]/50 bg-[#BA7517]/[0.08]",
-    head: "text-[#854F0B] dark:text-[#EF9F27] border-[#BA7517]/30",
-    badge: "bg-[#BA7517]/20 text-[#854F0B] dark:text-[#EF9F27]",
-  },
-  distribution: {
-    card: "border-[#7F77DD]/50 bg-[#7F77DD]/[0.08]",
-    head: "text-[#534AB7] dark:text-[#AFA9EC] border-[#7F77DD]/30",
-    badge: "bg-[#7F77DD]/20 text-[#534AB7] dark:text-[#AFA9EC]",
-  },
-};
 
 const SHIP_KIND_CONFIG: Record<ShipKindValue, { label: string; icon: typeof Truck; badgeClass: string }> = {
   export: { label: "ייצוא", icon: Plane, badgeClass: "bg-primary/10 text-primary" },

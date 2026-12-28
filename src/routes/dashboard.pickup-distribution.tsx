@@ -1,3 +1,4 @@
+import { SHIP_KIND_CARD } from "@/lib/ship-kind-colors";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
@@ -391,17 +392,18 @@ function PickupDistributionPage() {
           {SHIP_KIND_ORDER.map((kind) => {
             const kindCases = pickupCasesByKind[kind];
             const conf = SHIP_KIND_CONFIG[kind];
+            const color = SHIP_KIND_CARD[kind];
             const KindIcon = conf.icon;
             return (
-              <div key={kind} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-                <div className="flex items-center justify-between border-b p-4">
+              <div key={kind} className={cn("overflow-hidden rounded-2xl border shadow-sm", color.card)}>
+                <div className={cn("flex items-center justify-between border-b p-4", color.head)}>
                   <div className="flex items-center gap-2 text-sm font-semibold">
-                    <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", conf.badgeClass)}>
+                    <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", color.badge)}>
                       <KindIcon className="h-3.5 w-3.5" />
                     </span>
                     {conf.label}
                   </div>
-                  <Badge className={conf.badgeClass}>{kindCases.length}</Badge>
+                  <Badge className={cn("hover:bg-transparent", color.badge)}>{kindCases.length}</Badge>
                 </div>
                 <Table>
                   <TableHeader>
